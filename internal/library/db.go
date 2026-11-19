@@ -23,7 +23,7 @@ const pageShift = 20
 const pageMask = 1<<pageShift - 1
 
 // schemaVersion is the current database schema version (PRAGMA user_version).
-const schemaVersion = 3
+const schemaVersion = 4
 
 // bookTextDDL is the FTS5 schema. book_id and page are kept UNINDEXED only to
 // serve the JOIN and result columns; identity is encoded in the rowid.
@@ -33,6 +33,28 @@ const bookTextDDL = `CREATE VIRTUAL TABLE book_text USING fts5(
 	body,
 	tokenize='unicode61 remove_diacritics 2'
 )`
+
+// annotationsDDL stores highlights and bookmarks keyed by a book's canonical
+// path (not book id), so they survive the book being removed and re-added.
+// Rects are a JSON array; kind separates highlights (start/end char indices)
+// from bookmarks (start/end = -1, no rects).
+const annotationsDDL = `CREATE TABLE IF NOT EXISTS annotations (
+	id      INTEGER PRIMARY KEY,
+	path    TEXT NOT NULL,
+	kind    INTEGER NOT NULL,
+	page    INTEGER NOT NULL,
+	start   INTEGER NOT NULL,
+	end     INTEGER NOT NULL,
+	rects   TEXT NOT NULL,
+	text    TEXT NOT NULL,
+	note    TEXT NOT NULL,
+	color   INTEGER NOT NULL,
+	created INTEGER NOT NULL,
+	updated INTEGER NOT NULL
+)`
+
+// annotationsIndexDDL indexes annotations by (path, page), the common lookup.
+const annotationsIndexDDL = `CREATE INDEX IF NOT EXISTS idx_annotations_path_page ON annotations(path, page)`
 
 // bookRowID returns the FTS5 rowid for page of a book.
 func bookRowID(bookID int64, page int) int64 {
@@ -115,6 +137,8 @@ func (db *DB) initSchema() error {
 		`CREATE TABLE IF NOT EXISTS excluded (
 			path TEXT PRIMARY KEY
 		)`,
+		annotationsDDL,
+		annotationsIndexDDL,
 	}
 	for _, s := range stmts {
 		if _, err := db.db.Exec(s); err != nil {
@@ -140,6 +164,11 @@ func (db *DB) migrate() error {
 	}
 	if version < 3 {
 		if err := db.migrateTo3(); err != nil {
+			return err
+		}
+	}
+	if version < 4 {
+		if err := db.migrateTo4(); err != nil {
 			return err
 		}
 	}
@@ -191,6 +220,28 @@ func (db *DB) migrateTo3() error {
 		return err
 	}
 	if _, err := tx.Exec(`PRAGMA user_version = 3`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// migrateTo4 creates the annotations table and its index only; it must not
+// touch books, text indexes or full-text rows, which a version-3 database
+// already has.
+func (db *DB) migrateTo4() error {
+	tx, err := db.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(annotationsDDL); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(annotationsIndexDDL); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`PRAGMA user_version = 4`); err != nil {
 		return err
 	}
 	return tx.Commit()

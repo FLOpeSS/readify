@@ -29,6 +29,14 @@ make test
 - Search inside the open book (Ctrl+F)
 - Covers and the text index are built in the background (a 334-page novel takes under a second)
 
+**Highlights and notes**
+
+- Drag over text to select it (double-click selects a word, even one hyphenated across lines); dragging empty space pans
+- Highlight in five colors, add a note, copy; click a highlight to recolor, edit its note or delete it
+- Bookmarks (Ctrl+B) shown as a ribbon on the page
+- Notes tab lists every highlight and bookmark; Export… writes them as Markdown grouped by chapter (works with Obsidian)
+- Notes are kept per file and survive removing a book from the library
+
 **Reading**
 
 - Continuous scrolling, smooth zoom (Ctrl + wheel zooms around the cursor), drag to pan
@@ -48,6 +56,9 @@ make test
 | Home / End | First / last page |
 | Ctrl+G | Go to page |
 | Ctrl+F | Search in this book |
+| Ctrl+C | Copy selected text |
+| Ctrl+B | Bookmark this page |
+| Esc | Close popup / clear selection |
 | Ctrl + `+` / `-`, Ctrl+0 | Zoom in / out, fit width |
 | T | Table of contents |
 | D | Cycle theme |

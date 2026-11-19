@@ -48,10 +48,11 @@ type book struct {
 	viewer *Viewer
 	title  string
 
-	id int64 // library ID
+	id  int64 // library ID
+	ann annotUI
 
 	tab       int // sidebar: 0 contents, 1 search
-	btnTabs   [2]widget.Clickable
+	btnTabs   [3]widget.Clickable
 	tocList   widget.List
 	tocClicks []widget.Clickable
 
@@ -92,8 +93,8 @@ type App struct {
 	lastTitle  string
 
 	// widgets
-	btnOpen, btnTOC, btnZoomOut, btnZoomIn, btnFit, btnCrop, btnTheme, btnClose widget.Clickable
-	pageEd                                                                      widget.Editor
+	btnOpen, btnTOC, btnZoomOut, btnZoomIn, btnFit, btnCrop, btnTheme, btnClose, btnBookmark widget.Clickable
+	pageEd                                                                                   widget.Editor
 }
 
 // Run opens the window and blocks until it is closed.
@@ -211,6 +212,8 @@ func (a *App) openAt(path string, page int) {
 	b.tocList.Axis = layout.Vertical
 	b.hitsList.Axis = layout.Vertical
 	b.searchEd = widget.Editor{SingleLine: true}
+	b.ann.notesList.Axis = layout.Vertical
+	b.ann.exportCh = make(chan string, 1)
 	b.tocClicks = make([]widget.Clickable, len(doc.Outline()))
 
 	b.cropCh = make(chan [2]pdf.Crop, 1)
@@ -220,6 +223,7 @@ func (a *App) openAt(path string, page int) {
 	}(b.cropCh)
 
 	a.book = b
+	a.loadAnnots()
 	a.markDirty()
 	a.saveNow() // records LastOpened so it shows in "Recent"
 }
@@ -235,6 +239,7 @@ func (a *App) closeBook() {
 	// goroutine so a slow render never freezes the window.
 	go func(b *book) {
 		b.r.Close()
+		b.viewer.Close()
 		<-b.cropCh
 		b.doc.Close()
 	}(a.book)
@@ -378,7 +383,9 @@ func (a *App) frame(gtx layout.Context) {
 					}),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						t := a.theme()
-						return a.book.viewer.Layout(gtx, t.Background(), t.Paper())
+						dims := a.book.viewer.Layout(gtx, t.Background(), t.Paper(), pal.accent)
+						a.layoutAnnotOverlays(gtx, pal)
+						return dims
 					}),
 				)
 			}),
@@ -423,6 +430,8 @@ func (a *App) handleKeys(gtx layout.Context) {
 			key.Filter{Name: "T"}, key.Filter{Name: "D"}, key.Filter{Name: "C"},
 			key.Filter{Name: "G", Required: ctrlMod},
 			key.Filter{Name: "F", Required: ctrlMod},
+			key.Filter{Name: "B", Required: ctrlMod},
+			key.Filter{Name: "C", Required: ctrlMod},
 		)
 	}
 	for {
@@ -435,10 +444,17 @@ func (a *App) handleKeys(gtx layout.Context) {
 			continue
 		}
 		ctrl := e.Modifiers.Contain(ctrlMod)
-		if !ctrl && (gtx.Focused(&a.pageEd) || (a.book != nil && gtx.Focused(&a.book.searchEd)) || gtx.Focused(&a.libView.searchEd) || gtx.Focused(&a.libView.newCollEd)) {
+		// While a text field has focus, Ctrl+C/Ctrl+B belong to it too.
+		if ctrl && (e.Name == "C" || e.Name == "B") && a.editorFocused(gtx) {
+			continue
+		}
+		if !ctrl && (gtx.Focused(&a.pageEd) || (a.book != nil && gtx.Focused(&a.book.searchEd)) || gtx.Focused(&a.libView.searchEd) || gtx.Focused(&a.libView.newCollEd) || (a.book != nil && gtx.Focused(&a.book.ann.noteEd))) {
 			// Typing in the page box: keys belong to the editor, not the book.
 			if e.Name == key.NameEscape {
 				gtx.Execute(key.FocusCmd{})
+				if a.book != nil {
+					a.book.ann.noteFor = 0 // Esc in the note editor cancels it
+				}
 			}
 			continue
 		}
@@ -450,7 +466,10 @@ func (a *App) handleKeys(gtx layout.Context) {
 		case e.Name == key.NameF11:
 			a.toggleFullscreen()
 		case e.Name == key.NameEscape:
-			if a.fullscreen {
+			if b := a.book; b != nil && (b.ann.popup != popupNone || b.viewer.hasSel) {
+				b.ann.popup = popupNone
+				b.viewer.ClearSelection()
+			} else if a.fullscreen {
 				a.toggleFullscreen()
 			}
 		}
@@ -495,8 +514,14 @@ func (a *App) handleKeys(gtx layout.Context) {
 		case "D":
 			a.cycleTheme()
 		case "C":
-			if !ctrl {
+			if ctrl {
+				a.copyText(gtx, a.selectionText())
+			} else {
 				a.setStyle(func(s *render.Style) { s.Crop = !s.Crop })
+			}
+		case "B":
+			if ctrl {
+				a.toggleBookmark()
 			}
 		case "F":
 			if ctrl {
@@ -511,10 +536,20 @@ func (a *App) handleKeys(gtx layout.Context) {
 	}
 }
 
+// editorFocused reports whether any text field has keyboard focus.
+func (a *App) editorFocused(gtx layout.Context) bool {
+	if gtx.Focused(&a.pageEd) || gtx.Focused(&a.libView.searchEd) || gtx.Focused(&a.libView.newCollEd) {
+		return true
+	}
+	b := a.book
+	return b != nil && (gtx.Focused(&b.searchEd) || gtx.Focused(&b.ann.noteEd))
+}
+
 func (a *App) cycleTheme() {
 	a.prefs.Theme = int(a.theme().Next())
 	if a.book != nil {
 		a.setStyle(func(s *render.Style) { s.Theme = a.theme() })
+		a.loadAnnots() // highlight colors depend on the theme
 	}
 	a.markDirty()
 }
@@ -572,6 +607,12 @@ func (a *App) handleClicks(gtx layout.Context) {
 					gtx.Execute(key.FocusCmd{Tag: &b.searchEd})
 				}
 			}
+		}
+		a.handleViewerEvents()
+		a.handleAnnotClicks(gtx)
+		if a.btnBookmark.Clicked(gtx) {
+			a.toggleBookmark()
+			refocus = true
 		}
 		for _, h := range b.hits {
 			if h.click.Clicked(gtx) {
@@ -687,6 +728,8 @@ func (a *App) toolbarRow(gtx layout.Context, pal palette) layout.Dimensions {
 		sp,
 		layout.Rigid(a.flatButton(&a.btnFit, "Fit", v.FitWidth, pal)),
 		sep,
+		layout.Rigid(a.flatButton(&a.btnBookmark, "Bookmark", a.pageBookmarked(), pal)),
+		sp,
 		layout.Rigid(a.flatButton(&a.btnCrop, "Crop", st.Crop, pal)),
 		sp,
 		layout.Rigid(a.flatButton(&a.btnTheme, a.theme().String(), false, pal)),

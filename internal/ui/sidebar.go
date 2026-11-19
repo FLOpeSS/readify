@@ -32,12 +32,16 @@ func (a *App) layoutSidebar(gtx layout.Context, pal palette) layout.Dimensions {
 				return layout.Flex{}.Layout(gtx,
 					layout.Rigid(a.flatButton(&b.btnTabs[0], "Contents", b.tab == 0, pal)),
 					layout.Rigid(a.flatButton(&b.btnTabs[1], "Search", b.tab == 1, pal)),
+					layout.Rigid(a.flatButton(&b.btnTabs[2], "Notes", b.tab == 2, pal)),
 				)
 			})
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			if b.tab == 0 {
+			switch b.tab {
+			case 0:
 				return a.layoutTOC(gtx, pal)
+			case 2:
+				return a.layoutNotesTab(gtx, pal)
 			}
 			return a.layoutBookSearch(gtx, pal)
 		}),

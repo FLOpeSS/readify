@@ -59,7 +59,10 @@ type Viewer struct {
 	bar        struct{} // tag for scrollbar events
 
 	pendingZoom *zoomReq
-	moved       bool // position changed since last check (for saving state)
+	panning     bool // the current drag pans (otherwise it selects text)
+
+	textSel
+	moved bool // position changed since last check (for saving state)
 }
 
 type zoomReq struct {
@@ -262,14 +265,36 @@ func (v *Viewer) handleInput(gtx layout.Context, st render.Style) {
 			gtx.Execute(key.FocusCmd{})
 			v.dragging = true
 			v.dragLast = e.Position
+			// Left button on text selects; elsewhere, or with the middle
+			// button, the drag pans the page.
+			v.panning = !e.Buttons.Contain(pointer.ButtonPrimary) || !v.pressText(e.Position, e.Time, st)
+			if v.panning {
+				v.pressPos, v.moved = e.Position, false
+			}
 		case pointer.Drag:
-			if v.dragging {
+			if !v.dragging {
+				break
+			}
+			if v.panning {
 				d := e.Position.Sub(v.dragLast)
 				v.dragLast = e.Position
+				if d := e.Position.Sub(v.pressPos); d.X*d.X+d.Y*d.Y > 16 {
+					v.moved = true
+				}
 				v.ScrollBy(-float64(d.X), -float64(d.Y))
+			} else {
+				v.dragText(e.Position, st)
 			}
-		case pointer.Release, pointer.Cancel:
+		case pointer.Release:
+			if v.dragging && !v.panning {
+				v.releaseText(e.Position, st)
+			} else if v.dragging && !v.moved {
+				v.hasSel = false
+				v.events = append(v.events, ViewerEvent{Kind: EventClicked, At: e.Position.Round()})
+			}
 			v.dragging = false
+		case pointer.Cancel:
+			v.dragging, v.selecting = false, false
 		}
 	}
 }
@@ -310,7 +335,9 @@ func (v *Viewer) handleScrollbar(gtx layout.Context, track image.Rectangle, thum
 }
 
 // Layout draws the pages and requests renders for what is visible.
-func (v *Viewer) Layout(gtx layout.Context, bg, paper color.NRGBA) layout.Dimensions {
+func (v *Viewer) Layout(gtx layout.Context, bg, paper, accent color.NRGBA) layout.Dimensions {
+	v.selScreen = image.Rectangle{}
+	clear(v.markScreen)
 	v.viewSize = gtx.Constraints.Max
 	st := v.r.Style()
 	v.computeLayout(gtx, st)
@@ -346,12 +373,13 @@ func (v *Viewer) Layout(gtx layout.Context, bg, paper color.NRGBA) layout.Dimens
 		}
 	}
 	v.r.Want(want)
+	v.prefetchLayouts(first, last)
 
 	inner := v.contentW - 2*v.gap
 	for i := first; i <= last; i++ {
 		x := offX + v.gap + (inner-v.widths[i])/2
 		y := v.tops[i] - sy
-		v.drawPage(gtx, i, dpi, image.Pt(int(math.Round(x)), int(math.Round(y))), paper)
+		v.drawPage(gtx, i, dpi, image.Pt(int(math.Round(x)), int(math.Round(y))), paper, accent, st)
 	}
 
 	v.drawScrollbar(gtx, sy)
@@ -359,7 +387,7 @@ func (v *Viewer) Layout(gtx layout.Context, bg, paper color.NRGBA) layout.Dimens
 	return layout.Dimensions{Size: v.viewSize}
 }
 
-func (v *Viewer) drawPage(gtx layout.Context, i, dpi int, at image.Point, paper color.NRGBA) {
+func (v *Viewer) drawPage(gtx layout.Context, i, dpi int, at image.Point, paper, accent color.NRGBA, st render.Style) {
 	w, h := int(v.widths[i]), int(v.heights[i])
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 
@@ -367,18 +395,21 @@ func (v *Viewer) drawPage(gtx layout.Context, i, dpi int, at image.Point, paper 
 	sh := gtx.Dp(2)
 	paint.FillShape(gtx.Ops, color.NRGBA{A: 40}, clip.Rect{Min: image.Pt(sh, sh), Max: image.Pt(w+sh, h+sh)}.Op())
 
-	e, _ := v.r.Best(i, dpi)
-	if e == nil {
-		paint.FillShape(gtx.Ops, paper, clip.Rect{Max: image.Pt(w, h)}.Op())
-		return
-	}
 	defer clip.Rect{Max: image.Pt(w, h)}.Push(gtx.Ops).Pop()
-	sx := float32(w) / float32(e.Size.X)
-	sy := float32(h) / float32(e.Size.Y)
-	defer op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(sx, sy))).Push(gtx.Ops).Pop()
-	defer clip.Rect{Max: e.Size}.Push(gtx.Ops).Pop()
-	e.Op.Add(gtx.Ops)
-	paint.PaintOp{}.Add(gtx.Ops)
+	pointer.CursorText.Add(gtx.Ops)
+	if e, _ := v.r.Best(i, dpi); e == nil {
+		paint.Fill(gtx.Ops, paper)
+	} else {
+		sx := float32(w) / float32(e.Size.X)
+		sy := float32(h) / float32(e.Size.Y)
+		t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(sx, sy))).Push(gtx.Ops)
+		c := clip.Rect{Max: e.Size}.Push(gtx.Ops)
+		e.Op.Add(gtx.Ops)
+		paint.PaintOp{}.Add(gtx.Ops)
+		c.Pop()
+		t.Pop()
+	}
+	v.drawOverlays(gtx, i, w, h, st, accent, at)
 }
 
 func (v *Viewer) drawScrollbar(gtx layout.Context, sy float64) {
