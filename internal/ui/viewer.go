@@ -60,8 +60,10 @@ type Viewer struct {
 
 	pendingZoom *zoomReq
 	panning     bool // the current drag pans (otherwise it selects text)
+	primary     bool // the current press is the primary (left) button
 
 	textSel
+	extras
 	moved bool // position changed since last check (for saving state)
 }
 
@@ -248,6 +250,8 @@ func (v *Viewer) handleInput(gtx layout.Context, st render.Style) {
 		switch e.Kind {
 		case pointer.Move:
 			v.cursor = e.Position
+			v.updateHover(e.Position, e.Time, st)
+			v.rulerByKeys = false // the mouse moves the ruler again
 		case pointer.Scroll:
 			v.cursor = e.Position
 			if e.Modifiers.Contain(ctrlMod) {
@@ -267,7 +271,8 @@ func (v *Viewer) handleInput(gtx layout.Context, st render.Style) {
 			v.dragLast = e.Position
 			// Left button on text selects; elsewhere, or with the middle
 			// button, the drag pans the page.
-			v.panning = !e.Buttons.Contain(pointer.ButtonPrimary) || !v.pressText(e.Position, e.Time, st)
+			v.primary = e.Buttons.Contain(pointer.ButtonPrimary)
+			v.panning = !v.primary || !v.pressText(e.Position, e.Time, st)
 			if v.panning {
 				v.pressPos, v.moved = e.Position, false
 			}
@@ -290,7 +295,11 @@ func (v *Viewer) handleInput(gtx layout.Context, st render.Style) {
 				v.releaseText(e.Position, st)
 			} else if v.dragging && !v.moved {
 				v.hasSel = false
-				v.events = append(v.events, ViewerEvent{Kind: EventClicked, At: e.Position.Round()})
+				if l, ok := v.linkAt(e.Position, st); ok && v.primary {
+					v.events = append(v.events, ViewerEvent{Kind: EventLinkClicked, Link: l, At: e.Position.Round()})
+				} else {
+					v.events = append(v.events, ViewerEvent{Kind: EventClicked, At: e.Position.Round()})
+				}
 			}
 			v.dragging = false
 		case pointer.Cancel:
@@ -382,6 +391,16 @@ func (v *Viewer) Layout(gtx layout.Context, bg, paper, accent color.NRGBA) layou
 		v.drawPage(gtx, i, dpi, image.Pt(int(math.Round(x)), int(math.Round(y))), paper, accent, st)
 	}
 
+	// Hand cursor over links.
+	for i := first; i <= last; i++ {
+		for _, l := range v.pageLinks(i) {
+			a := clip.Rect(v.normToView(i, l.Rect, st)).Push(gtx.Ops)
+			pointer.CursorPointer.Add(gtx.Ops)
+			a.Pop()
+		}
+	}
+	v.drawSpeaking(gtx, st, accent)
+	v.drawRuler(gtx, st, accent)
 	v.drawScrollbar(gtx, sy)
 	area.Pop()
 	return layout.Dimensions{Size: v.viewSize}

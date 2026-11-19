@@ -34,6 +34,8 @@ const (
 	EventMarkClicked
 	// EventClicked: a plain click that hit nothing interesting.
 	EventClicked
+	// EventLinkClicked: the user clicked a link (Link).
+	EventLinkClicked
 )
 
 // ViewerEvent is reported to the app through Events.
@@ -41,6 +43,7 @@ type ViewerEvent struct {
 	Kind             ViewerEventKind
 	Page, Start, End int
 	ID               int64
+	Link             pdf.Link
 	At               image.Point // window position to anchor a popup
 }
 
@@ -154,6 +157,9 @@ func (v *Viewer) prefetchLayouts(first, last int) {
 			l, err := v.doc.TextLayout(i)
 			if err == nil {
 				v.storeLayout(i, l)
+			}
+			if links, err := v.doc.Links(i); err == nil {
+				v.storeLinks(i, links)
 			}
 			v.layoutMu.Lock()
 			delete(v.layoutPending, i)
@@ -308,6 +314,10 @@ func (v *Viewer) releaseText(e f32.Point, st render.Style) {
 	}
 	// a click
 	v.hasSel = false
+	if l, ok := v.linkAt(e, st); ok && !v.moved {
+		v.events = append(v.events, ViewerEvent{Kind: EventLinkClicked, Link: l, At: e.Round()})
+		return
+	}
 	if id, ok := v.markAt(e, st); ok {
 		v.events = append(v.events, ViewerEvent{Kind: EventMarkClicked, ID: id, At: e.Round()})
 		return

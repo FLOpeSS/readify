@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gioui.org/app"
@@ -48,8 +49,9 @@ type book struct {
 	viewer *Viewer
 	title  string
 
-	id  int64 // library ID
-	ann annotUI
+	id      int64 // library ID
+	ann     annotUI
+	comfort comfortUI
 
 	tab       int // sidebar: 0 contents, 1 search
 	btnTabs   [3]widget.Clickable
@@ -76,6 +78,7 @@ type App struct {
 	store *state.Store
 	prefs state.Prefs
 
+	closing sync.WaitGroup // books being closed in the background
 	db      *library.DB
 	lib     *librarian.Librarian
 	libView *libraryView
@@ -93,8 +96,8 @@ type App struct {
 	lastTitle  string
 
 	// widgets
-	btnOpen, btnTOC, btnZoomOut, btnZoomIn, btnFit, btnCrop, btnTheme, btnClose, btnBookmark widget.Clickable
-	pageEd                                                                                   widget.Editor
+	btnOpen, btnTOC, btnZoomOut, btnZoomIn, btnFit, btnCrop, btnTheme, btnClose, btnBookmark, btnBack, btnListen, btnRuler widget.Clickable
+	pageEd                                                                                                                 widget.Editor
 }
 
 // Run opens the window and blocks until it is closed.
@@ -116,6 +119,9 @@ func Run(initialPath string) error {
 	}
 	a.store = store
 	a.prefs = store.Prefs()
+	if a.prefs.SpeechRate == 0 {
+		a.prefs.SpeechRate = 1
+	}
 
 	db, err := library.Open(library.DefaultPath())
 	if err != nil {
@@ -134,7 +140,7 @@ func Run(initialPath string) error {
 	for {
 		switch e := a.w.Event().(type) {
 		case app.DestroyEvent:
-			a.closeBook()
+			a.closeBookWait() // stop audio and close the file before exiting
 			a.lib.Close()
 			a.db.Close()
 			return e.Err
@@ -237,7 +243,16 @@ func (a *App) closeBook() {
 	// the render worker (Close waits for an in-flight render) and the margin
 	// analysis (which always delivers one value on cropCh). Done off the UI
 	// goroutine so a slow render never freezes the window.
+	a.closing.Add(1)
 	go func(b *book) {
+		defer a.closing.Done()
+		if b.comfort.narr != nil {
+			b.comfort.narr.Close() // reads page text through the viewer
+		}
+		if b.comfort.defCancel != nil {
+			b.comfort.defCancel()
+		}
+		b.comfort.previewWG.Wait() // link previews render from the document
 		b.r.Close()
 		b.viewer.Close()
 		<-b.cropCh
@@ -245,6 +260,13 @@ func (a *App) closeBook() {
 	}(a.book)
 	a.book = nil
 	a.libView.dirty = true
+}
+
+// closeBookWait closes the book and waits until audio has stopped and the
+// file is closed (used when the window closes, right before exiting).
+func (a *App) closeBookWait() {
+	a.closeBook()
+	a.closing.Wait()
 }
 
 func (a *App) markDirty() {
@@ -304,6 +326,10 @@ func (a *App) setStyle(f func(*render.Style)) {
 	st := b.r.Style()
 	f(&st)
 	b.r.SetStyle(st)
+	// Link previews were rendered with the old theme/crop.
+	b.comfort.previewMu.Lock()
+	b.comfort.previews = nil
+	b.comfort.previewMu.Unlock()
 	a.markDirty()
 }
 
@@ -385,6 +411,9 @@ func (a *App) frame(gtx layout.Context) {
 						t := a.theme()
 						dims := a.book.viewer.Layout(gtx, t.Background(), t.Paper(), pal.accent)
 						a.layoutAnnotOverlays(gtx, pal)
+						a.layoutLinkPreview(gtx, pal)
+						a.layoutReadingBar(gtx, pal)
+						a.layoutDefinition(gtx, pal)
 						return dims
 					}),
 				)
@@ -431,6 +460,10 @@ func (a *App) handleKeys(gtx layout.Context) {
 			key.Filter{Name: "G", Required: ctrlMod},
 			key.Filter{Name: "F", Required: ctrlMod},
 			key.Filter{Name: "B", Required: ctrlMod},
+			key.Filter{Name: "L"}, key.Filter{Name: "R"},
+			key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt},
+			key.Filter{Name: key.NameRightArrow, Required: key.ModAlt},
+			key.Filter{Name: key.NameDeleteBackward},
 			key.Filter{Name: "C", Required: ctrlMod},
 		)
 	}
@@ -466,7 +499,9 @@ func (a *App) handleKeys(gtx layout.Context) {
 		case e.Name == key.NameF11:
 			a.toggleFullscreen()
 		case e.Name == key.NameEscape:
-			if b := a.book; b != nil && (b.ann.popup != popupNone || b.viewer.hasSel) {
+			if b := a.book; b != nil && b.comfort.defWord != "" {
+				a.closeDefinition()
+			} else if b != nil && (b.ann.popup != popupNone || b.viewer.hasSel) {
 				b.ann.popup = popupNone
 				b.viewer.ClearSelection()
 			} else if a.fullscreen {
@@ -479,11 +514,34 @@ func (a *App) handleKeys(gtx layout.Context) {
 		}
 		v := b.viewer
 		line := float64(gtx.Dp(56))
+		alt := e.Modifiers.Contain(key.ModAlt)
+		if alt && e.Name == key.NameLeftArrow {
+			v.Back()
+			continue
+		}
+		if alt && e.Name == key.NameRightArrow {
+			v.Forward()
+			continue
+		}
 		switch e.Name {
 		case "J", key.NameDownArrow:
-			v.ScrollBy(0, line)
+			if v.Ruler {
+				v.MoveRuler(1)
+			} else {
+				v.ScrollBy(0, line)
+			}
 		case "K", key.NameUpArrow:
-			v.ScrollBy(0, -line)
+			if v.Ruler {
+				v.MoveRuler(-1)
+			} else {
+				v.ScrollBy(0, -line)
+			}
+		case key.NameDeleteBackward:
+			v.Back()
+		case "L":
+			a.toggleReading()
+		case "R":
+			v.Ruler = !v.Ruler
 		case key.NameSpace:
 			if e.Modifiers.Contain(shiftMod) {
 				v.PageStep(-1)
@@ -608,8 +666,29 @@ func (a *App) handleClicks(gtx layout.Context) {
 				}
 			}
 		}
+		a.pollReading()
+		a.pollDefinition()
 		a.handleViewerEvents()
 		a.handleAnnotClicks(gtx)
+		a.handleReadingClicks(gtx)
+		if b.comfort.btnDefine.Clicked(gtx) {
+			if w := a.selectionWord(); w != "" {
+				a.define(w, v.SelectionBounds())
+			}
+			b.ann.popup = popupNone
+		}
+		if a.btnBack.Clicked(gtx) {
+			v.Back()
+			refocus = true
+		}
+		if a.btnListen.Clicked(gtx) {
+			a.toggleReading()
+			refocus = true
+		}
+		if a.btnRuler.Clicked(gtx) {
+			v.Ruler = !v.Ruler
+			refocus = true
+		}
 		if a.btnBookmark.Clicked(gtx) {
 			a.toggleBookmark()
 			refocus = true
@@ -691,6 +770,12 @@ func (a *App) toolbarRow(gtx layout.Context, pal palette) layout.Dimensions {
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(a.flatButton(&a.btnClose, "‹ Books", false, pal)),
 		sp,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if len(v.back) == 0 {
+				return layout.Dimensions{}
+			}
+			return a.flatButton(&a.btnBack, "← Back", false, pal)(gtx)
+		}),
 		layout.Rigid(a.flatButton(&a.btnOpen, "Open", false, pal)),
 		sp,
 		layout.Rigid(a.flatButton(&a.btnTOC, "Contents", a.prefs.TOCOpen, pal)),
@@ -728,6 +813,8 @@ func (a *App) toolbarRow(gtx layout.Context, pal palette) layout.Dimensions {
 		sp,
 		layout.Rigid(a.flatButton(&a.btnFit, "Fit", v.FitWidth, pal)),
 		sep,
+		layout.Rigid(a.flatButton(&a.btnListen, "Listen", b.comfort.narr != nil && b.comfort.narr.Playing(), pal)),
+		layout.Rigid(a.flatButton(&a.btnRuler, "Ruler", v.Ruler, pal)),
 		layout.Rigid(a.flatButton(&a.btnBookmark, "Bookmark", a.pageBookmarked(), pal)),
 		sp,
 		layout.Rigid(a.flatButton(&a.btnCrop, "Crop", st.Crop, pal)),

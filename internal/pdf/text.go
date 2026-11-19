@@ -61,10 +61,36 @@ func (d *Document) TextLayout(i int) (*TextLayout, error) {
 		return nil, err
 	}
 
-	// PDF text boxes are in page space (origin bottom-left, possibly offset
-	// or rotated). Let PDFium map three points to device space and derive
-	// the affine transform, so every box lines up with the rendered page.
-	const scale = 1_000_000 // device units per normalized unit
+	toNorm, err := d.pageTransform(i)
+	if err != nil {
+		return nil, err
+	}
+
+	l := &TextLayout{Page: i, Chars: make([]Char, len(res.Chars))}
+	for k, c := range res.Chars {
+		r := []rune(c.Text)
+		ch := Char{}
+		if len(r) > 0 {
+			ch.R = r[0]
+		}
+		p := c.PointPosition
+		if p.Right > p.Left || p.Top > p.Bottom {
+			x0, y0 := toNorm(p.Left, p.Top)
+			x1, y1 := toNorm(p.Right, p.Bottom)
+			ch.Box = Rect{math.Min(x0, x1), math.Min(y0, y1), math.Max(x0, x1), math.Max(y0, y1)}
+		}
+		l.Chars[k] = ch
+	}
+	return l, nil
+}
+
+// pageTransform returns a function mapping page-space coordinates (PDF
+// points, origin bottom-left, possibly offset or rotated) to normalized
+// coordinates of the rendered page (0..1, origin top-left). PDFium maps
+// three points to device space; the transform is affine, so that fixes it.
+func (d *Document) pageTransform(i int) (func(x, y float64) (float64, float64), error) {
+	page := requests.Page{ByIndex: &requests.PageByIndex{Document: d.ref, Index: i}}
+	const scale = 1_000_000 // device units per normalized unit (keeps integer rounding negligible)
 	const step = 100.0      // page units between sample points
 	dev := func(x, y float64) (float64, float64, error) {
 		r, err := d.inst.FPDF_PageToDevice(&requests.FPDF_PageToDevice{
@@ -87,28 +113,11 @@ func (d *Document) TextLayout(i int) (*TextLayout, error) {
 	if err != nil {
 		return nil, err
 	}
-	ax, ay := (xx-ox)/step, (xy-oy)/step // device delta per page-x unit
-	bx, by := (yx-ox)/step, (yy-oy)/step // device delta per page-y unit
-	toNorm := func(x, y float64) (float64, float64) {
+	ax, ay := (xx-ox)/step, (xy-oy)/step // per page-x unit
+	bx, by := (yx-ox)/step, (yy-oy)/step // per page-y unit
+	return func(x, y float64) (float64, float64) {
 		return ox + ax*x + bx*y, oy + ay*x + by*y
-	}
-
-	l := &TextLayout{Page: i, Chars: make([]Char, len(res.Chars))}
-	for k, c := range res.Chars {
-		r := []rune(c.Text)
-		ch := Char{}
-		if len(r) > 0 {
-			ch.R = r[0]
-		}
-		p := c.PointPosition
-		if p.Right > p.Left || p.Top > p.Bottom {
-			x0, y0 := toNorm(p.Left, p.Top)
-			x1, y1 := toNorm(p.Right, p.Bottom)
-			ch.Box = Rect{math.Min(x0, x1), math.Min(y0, y1), math.Max(x0, x1), math.Max(y0, y1)}
-		}
-		l.Chars[k] = ch
-	}
-	return l, nil
+	}, nil
 }
 
 // visible reports whether char k can be hit or highlighted.

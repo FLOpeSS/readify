@@ -26,6 +26,8 @@ type BookState struct {
 type Prefs struct {
 	Theme   int  `json:"theme"`
 	TOCOpen bool `json:"tocOpen"`
+	// SpeechRate is the read-aloud speed (1.0 = normal; 0 = not set).
+	SpeechRate float64 `json:"speechRate,omitempty"`
 }
 
 // RecentEntry is a book state paired with its on-disk path.

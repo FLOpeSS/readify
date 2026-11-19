@@ -8,7 +8,7 @@ Fedora dependencies (other distros: the same libraries under their names):
 
 ```
 sudo dnf install golang gcc wayland-devel libX11-devel libxkbcommon-x11-devel \
-    mesa-libEGL-devel libXcursor-devel vulkan-headers zenity
+    mesa-libEGL-devel libXcursor-devel vulkan-headers zenity espeak-ng pipewire-utils
 ```
 
 Then:
@@ -37,6 +37,13 @@ make test
 - Notes tab lists every highlight and bookmark; Export… writes them as Markdown grouped by chapter (works with Obsidian)
 - Notes are kept per file and survive removing a book from the library
 
+**Reading comfort**
+
+- Read aloud (L or “Listen”): sentence by sentence with the current sentence highlighted and kept in view; pause, previous/next sentence, speed. Running headers and page numbers are skipped. Uses [Piper](https://github.com/rhasspy/piper) voices when installed (put `*.onnx` voices in `~/.local/share/piper-voices`), otherwise espeak-ng
+- Define a word: select it (double-click) and choose Define. Looks in offline StarDict dictionaries first (`~/.local/share/stardict/dic`), then Wiktionary online (only the word is sent); prefers entries in the book's language
+- Reading ruler (R): dims everything but the current line; follows the mouse, J/K move it line by line
+- Links: hover an internal link to preview where it leads; click to follow, Alt+← / Backspace to come back; web links open in the browser
+
 **Reading**
 
 - Continuous scrolling, smooth zoom (Ctrl + wheel zooms around the cursor), drag to pan
@@ -59,6 +66,9 @@ make test
 | Ctrl+C | Copy selected text |
 | Ctrl+B | Bookmark this page |
 | Esc | Close popup / clear selection |
+| L | Read aloud / pause |
+| R | Reading ruler (then J/K move it) |
+| Alt+← / Alt+→, Backspace | Back / forward after following a link |
 | Ctrl + `+` / `-`, Ctrl+0 | Zoom in / out, fit width |
 | T | Table of contents |
 | D | Cycle theme |
@@ -77,5 +87,8 @@ make test
 | `internal/library` | SQLite library: books, collections, folders, full-text search (FTS5) |
 | `internal/librarian` | Background importer: folder scanning, covers, indexing |
 | `internal/covers` | Cover thumbnail cache (`~/.cache/pdfreader/covers`) |
+| `internal/speech` | Read-aloud: synthesizer engines (Piper, espeak-ng), narrator with prefetch |
+| `internal/textproc` | Sentence splitting and language detection |
+| `internal/dict` | Word lookup: StarDict reader and Wiktionary client |
 | `internal/state` | Saved reading positions and preferences (`~/.config/pdfreader/state.json`) |
 | `internal/ui` | Window, viewer, toolbar, sidebar, start screen |

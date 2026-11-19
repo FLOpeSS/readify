@@ -133,6 +133,9 @@ func (a *App) handleViewerEvents() {
 			b.ann.popup, b.ann.popupID = popupMark, e.ID
 		case EventClicked:
 			b.ann.popup = popupNone
+		case EventLinkClicked:
+			b.ann.popup = popupNone
+			a.openLink(e.Link)
 		}
 	}
 }
@@ -424,6 +427,9 @@ func (a *App) layoutAnnotOverlays(gtx layout.Context, pal palette) {
 		noteLabel := "Note"
 		if u.popup == popupMark && strings.TrimSpace(u.byID[u.popupID].Note) != "" {
 			noteLabel = "Edit note"
+		}
+		if u.popup == popupSelection && a.selectionWord() != "" {
+			children = append(children, layout.Rigid(a.flatButton(&b.comfort.btnDefine, "Define", false, pal)))
 		}
 		children = append(children,
 			layout.Rigid(a.flatButton(&u.btnNote, noteLabel, false, pal)),
