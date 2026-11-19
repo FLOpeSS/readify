@@ -1,0 +1,70 @@
+# Reader
+
+A fast desktop PDF reader for books, written in Go with [Gio](https://gioui.org) and [PDFium](https://pdfium.googlesource.com/pdfium/).
+
+## Build
+
+Fedora dependencies (other distros: the same libraries under their names):
+
+```
+sudo dnf install golang gcc wayland-devel libX11-devel libxkbcommon-x11-devel \
+    mesa-libEGL-devel libXcursor-devel vulkan-headers zenity
+```
+
+Then:
+
+```
+make build                        # downloads PDFium the first time
+make run FILE=~/Books/book.pdf    # or just ./bin/reader to see recent books
+make test
+```
+
+## Features
+
+**Library**
+
+- Start screen with a cover grid, reading progress per book, sort by recent, title or date added
+- Collections (right-click a book to add or remove it) and watched folders that are scanned for new PDFs
+- Search across all books: matching titles plus every page where the words appear, with the matches highlighted; accents and case don't matter (`memorias` finds “Memórias”), the last word matches as a prefix, `"quotes"` for exact phrases
+- Search inside the open book (Ctrl+F)
+- Covers and the text index are built in the background (a 334-page novel takes under a second)
+
+**Reading**
+
+- Continuous scrolling, smooth zoom (Ctrl + wheel zooms around the cursor), drag to pan
+- Light, Sepia and Dark themes that recolor the page but keep colors recognizable
+- Automatic margin cropping (separate for left and right pages)
+- Table of contents sidebar that follows your position
+- Remembers the page and zoom of every book; recent books on the start screen
+- Pages render in the background with a memory-bounded cache; zooming shows a scaled preview until the sharp version is ready
+
+## Keyboard
+
+| Key | Action |
+|---|---|
+| J / K, ↓ / ↑ | Scroll |
+| Space / Shift+Space, PgDn / PgUp | Next / previous screen |
+| → / ← | Next / previous page |
+| Home / End | First / last page |
+| Ctrl+G | Go to page |
+| Ctrl+F | Search in this book |
+| Ctrl + `+` / `-`, Ctrl+0 | Zoom in / out, fit width |
+| T | Table of contents |
+| D | Cycle theme |
+| C | Toggle margin cropping |
+| F11 | Fullscreen |
+| Ctrl+O / Ctrl+W | Open / close book |
+
+## Layout
+
+| Path | What |
+|---|---|
+| `cmd/reader` | Entry point |
+| `internal/pdf` | PDF engine wrapper (the only code that talks to PDFium) |
+| `internal/render` | Background page renderer, cache, margin analysis |
+| `internal/imgproc` | Theme recoloring and content-bounds detection |
+| `internal/library` | SQLite library: books, collections, folders, full-text search (FTS5) |
+| `internal/librarian` | Background importer: folder scanning, covers, indexing |
+| `internal/covers` | Cover thumbnail cache (`~/.cache/pdfreader/covers`) |
+| `internal/state` | Saved reading positions and preferences (`~/.config/pdfreader/state.json`) |
+| `internal/ui` | Window, viewer, toolbar, sidebar, start screen |

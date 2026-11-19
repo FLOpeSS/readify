@@ -1,0 +1,428 @@
+package ui
+
+import (
+	"image"
+	"image/color"
+	"math"
+	"sort"
+
+	"gioui.org/f32"
+	"gioui.org/io/event"
+	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
+
+	"github.com/sneto/reader/internal/pdf"
+	"github.com/sneto/reader/internal/render"
+)
+
+const (
+	minZoom = 0.1
+	maxZoom = 8.0
+)
+
+// Viewer shows the pages of a document as one continuous vertical strip.
+//
+// The scroll position is stored as (anchorPage, anchorFrac): the viewport
+// top sits at anchorFrac of anchorPage's height. That survives zoom and
+// window resizes without drifting to another place in the book.
+type Viewer struct {
+	doc *pdf.Document
+	r   *render.Renderer
+
+	FitWidth bool
+	Zoom     float64 // 1.0 = 100% (1pt = 96/72 px at 1x display scale)
+
+	anchorPage int
+	anchorFrac float64
+	scrollX    float64
+
+	// per-frame layout, in pixels
+	viewSize image.Point
+	pxPerPt  float64
+	tops     []float64
+	heights  []float64
+	widths   []float64
+	total    float64
+	contentW float64
+	gap      float64
+
+	cursor     f32.Point
+	dragging   bool
+	dragLast   f32.Point
+	barDrag    bool
+	barGrabOff float64
+	bar        struct{} // tag for scrollbar events
+
+	pendingZoom *zoomReq
+	moved       bool // position changed since last check (for saving state)
+}
+
+type zoomReq struct {
+	factor float64
+	at     f32.Point
+}
+
+func NewViewer(doc *pdf.Document, r *render.Renderer) *Viewer {
+	return &Viewer{doc: doc, r: r, FitWidth: true, Zoom: 1}
+}
+
+// Position returns the reading position (page, fraction of page).
+func (v *Viewer) Position() (int, float64) { return v.anchorPage, v.anchorFrac }
+
+// SetPosition jumps to a page and fraction within it.
+func (v *Viewer) SetPosition(page int, frac float64) {
+	v.anchorPage = clampInt(page, 0, v.doc.PageCount()-1)
+	v.anchorFrac = frac
+	v.moved = true
+}
+
+// GoToPage scrolls so page i starts at the top of the window.
+func (v *Viewer) GoToPage(i int) { v.SetPosition(i, -v.gapFrac(i)) }
+
+// gapFrac is the gap above a page expressed as a fraction of its height,
+// so jumping to a page leaves a small margin above it.
+func (v *Viewer) gapFrac(i int) float64 {
+	if len(v.heights) <= i || v.heights[i] == 0 {
+		return 0
+	}
+	return v.gap / 2 / v.heights[i]
+}
+
+// TakeMoved reports whether the position changed since the last call.
+func (v *Viewer) TakeMoved() bool { m := v.moved; v.moved = false; return m }
+
+// CurrentPage is the page considered "being read": the one under a line
+// one third down the window.
+func (v *Viewer) CurrentPage() int {
+	if len(v.tops) == 0 {
+		return v.anchorPage
+	}
+	return v.pageAt(v.scrollY() + float64(v.viewSize.Y)/3)
+}
+
+// ZoomBy multiplies the zoom, keeping the window center fixed.
+func (v *Viewer) ZoomBy(f float64) {
+	v.pendingZoom = &zoomReq{factor: f, at: f32.Pt(float32(v.viewSize.X)/2, float32(v.viewSize.Y)/2)}
+}
+
+// SetFitWidth switches back to fit-width mode.
+func (v *Viewer) SetFitWidth() { v.FitWidth = true; v.moved = true }
+
+// EffectiveZoom is the zoom used in the last frame (for display).
+func (v *Viewer) EffectiveZoom() float64 { return v.Zoom }
+
+// ScrollBy moves the view by dy pixels (positive = down).
+func (v *Viewer) ScrollBy(dx, dy float64) {
+	if len(v.tops) == 0 {
+		return
+	}
+	v.setScrollY(v.scrollY() + dy)
+	v.scrollX += dx
+	v.clampX()
+	v.moved = true
+}
+
+// PageStep scrolls one window height (minus a little overlap).
+func (v *Viewer) PageStep(dir float64) { v.ScrollBy(0, dir*float64(v.viewSize.Y)*0.9) }
+
+func (v *Viewer) effSize(i int, st render.Style) pdf.Size {
+	s := v.doc.PageSize(i)
+	if c := st.PageCrop(i); c != (pdf.Crop{}) {
+		s.W *= c.X1 - c.X0
+		s.H *= c.Y1 - c.Y0
+	}
+	return s
+}
+
+// computeLayout fills tops/heights/widths for the current zoom and window.
+func (v *Viewer) computeLayout(gtx layout.Context, st render.Style) {
+	n := v.doc.PageCount()
+	if cap(v.tops) < n {
+		v.tops = make([]float64, n)
+		v.heights = make([]float64, n)
+		v.widths = make([]float64, n)
+	}
+	v.tops, v.heights, v.widths = v.tops[:n], v.heights[:n], v.widths[:n]
+	v.gap = float64(gtx.Dp(12))
+	pxPerPtAt1 := float64(gtx.Metric.PxPerDp) * 96 / 72
+
+	maxW := 0.0
+	for i := 0; i < n; i++ {
+		maxW = math.Max(maxW, v.effSize(i, st).W)
+	}
+	if v.FitWidth {
+		avail := float64(v.viewSize.X) - 2*v.gap
+		v.Zoom = clampF(avail/(maxW*pxPerPtAt1), minZoom, maxZoom)
+	}
+	v.pxPerPt = v.Zoom * pxPerPtAt1
+
+	y := v.gap
+	for i := 0; i < n; i++ {
+		s := v.effSize(i, st)
+		v.tops[i] = y
+		// At least 1px so tiny pages never cause divisions by zero.
+		v.widths[i] = math.Max(1, math.Round(s.W*v.pxPerPt))
+		v.heights[i] = math.Max(1, math.Round(s.H*v.pxPerPt))
+		y += v.heights[i] + v.gap
+	}
+	v.total = y
+	v.contentW = maxW*v.pxPerPt + 2*v.gap
+	v.clampX()
+}
+
+func (v *Viewer) scrollY() float64 {
+	if len(v.tops) == 0 {
+		return 0
+	}
+	p := clampInt(v.anchorPage, 0, len(v.tops)-1)
+	return v.tops[p] + v.anchorFrac*v.heights[p]
+}
+
+func (v *Viewer) maxScrollY() float64 { return math.Max(0, v.total-float64(v.viewSize.Y)) }
+
+func (v *Viewer) setScrollY(y float64) {
+	y = clampF(y, 0, v.maxScrollY())
+	p := v.pageAt(y)
+	v.anchorPage = p
+	v.anchorFrac = 0
+	if v.heights[p] > 0 {
+		v.anchorFrac = (y - v.tops[p]) / v.heights[p]
+	}
+}
+
+// pageAt returns the last page whose top is at or above y.
+func (v *Viewer) pageAt(y float64) int {
+	i := sort.Search(len(v.tops), func(i int) bool { return v.tops[i] > y })
+	return clampInt(i-1, 0, len(v.tops)-1)
+}
+
+func (v *Viewer) clampX() {
+	v.scrollX = clampF(v.scrollX, 0, math.Max(0, v.contentW-float64(v.viewSize.X)))
+}
+
+// applyZoom changes the zoom so the document point under `at` stays put.
+func (v *Viewer) applyZoom(gtx layout.Context, st render.Style, z zoomReq) {
+	oldPx := v.pxPerPt
+	docY := v.scrollY() + float64(z.at.Y)
+	page := v.pageAt(docY)
+	frac := 0.0
+	if h := v.heights[page]; h > 0 {
+		frac = (docY - v.tops[page]) / h
+	}
+	docX := (v.scrollX + float64(z.at.X)) / oldPx
+
+	v.FitWidth = false
+	v.Zoom = clampF(v.Zoom*z.factor, minZoom, maxZoom)
+	v.computeLayout(gtx, st)
+
+	newDocY := v.tops[page] + frac*v.heights[page]
+	v.setScrollY(newDocY - float64(z.at.Y))
+	v.scrollX = docX*v.pxPerPt - float64(z.at.X)
+	v.clampX()
+	v.moved = true
+}
+
+func (v *Viewer) handleInput(gtx layout.Context, st render.Style) {
+	for {
+		ev, ok := gtx.Event(pointer.Filter{
+			Target:  v,
+			Kinds:   pointer.Scroll | pointer.Move | pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel,
+			ScrollX: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
+			ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
+		})
+		if !ok {
+			break
+		}
+		e, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		switch e.Kind {
+		case pointer.Move:
+			v.cursor = e.Position
+		case pointer.Scroll:
+			v.cursor = e.Position
+			if e.Modifiers.Contain(ctrlMod) {
+				f := math.Pow(1.0025, -float64(e.Scroll.Y))
+				v.applyZoom(gtx, st, zoomReq{factor: clampF(f, 0.75, 1.33), at: e.Position})
+			} else {
+				dx, dy := float64(e.Scroll.X), float64(e.Scroll.Y)
+				if e.Modifiers.Contain(shiftMod) && dx == 0 {
+					dx, dy = dy, 0
+				}
+				v.ScrollBy(dx, dy)
+			}
+		case pointer.Press:
+			// Clicking the page takes keyboard focus away from text boxes.
+			gtx.Execute(key.FocusCmd{})
+			v.dragging = true
+			v.dragLast = e.Position
+		case pointer.Drag:
+			if v.dragging {
+				d := e.Position.Sub(v.dragLast)
+				v.dragLast = e.Position
+				v.ScrollBy(-float64(d.X), -float64(d.Y))
+			}
+		case pointer.Release, pointer.Cancel:
+			v.dragging = false
+		}
+	}
+}
+
+func (v *Viewer) handleScrollbar(gtx layout.Context, track image.Rectangle, thumbTop, thumbH float64) {
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &v.bar, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel})
+		if !ok {
+			break
+		}
+		e, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		y := float64(e.Position.Y)
+		switch e.Kind {
+		case pointer.Press:
+			v.barDrag = true
+			if y >= thumbTop && y <= thumbTop+thumbH {
+				v.barGrabOff = y - thumbTop
+			} else {
+				v.barGrabOff = thumbH / 2
+			}
+			fallthrough
+		case pointer.Drag:
+			if v.barDrag {
+				free := float64(track.Dy()) - thumbH
+				if free > 0 {
+					v.setScrollY((y - v.barGrabOff) / free * v.maxScrollY())
+					v.moved = true
+					gtx.Execute(op.InvalidateCmd{})
+				}
+			}
+		case pointer.Release, pointer.Cancel:
+			v.barDrag = false
+		}
+	}
+}
+
+// Layout draws the pages and requests renders for what is visible.
+func (v *Viewer) Layout(gtx layout.Context, bg, paper color.NRGBA) layout.Dimensions {
+	v.viewSize = gtx.Constraints.Max
+	st := v.r.Style()
+	v.computeLayout(gtx, st)
+	v.handleInput(gtx, st)
+	if z := v.pendingZoom; z != nil {
+		v.pendingZoom = nil
+		v.applyZoom(gtx, st, *z)
+	}
+	// Re-clamp: the window or document size may have changed.
+	v.setScrollY(v.scrollY())
+
+	area := clip.Rect{Max: v.viewSize}.Push(gtx.Ops)
+	paint.Fill(gtx.Ops, bg)
+	event.Op(gtx.Ops, v)
+
+	sy := v.scrollY()
+	offX := -v.scrollX
+	if v.contentW < float64(v.viewSize.X) {
+		offX = (float64(v.viewSize.X) - v.contentW) / 2
+	}
+	dpi := int(math.Round(v.pxPerPt * 72))
+
+	first := v.pageAt(sy)
+	last := v.pageAt(sy + float64(v.viewSize.Y))
+	want := make([]render.Key, 0, last-first+4)
+	for i := first; i <= last; i++ {
+		want = append(want, render.Key{Page: i, DPI: dpi})
+	}
+	// Prefetch: two pages ahead, one behind.
+	for _, i := range []int{last + 1, last + 2, first - 1} {
+		if i >= 0 && i < len(v.tops) {
+			want = append(want, render.Key{Page: i, DPI: dpi})
+		}
+	}
+	v.r.Want(want)
+
+	inner := v.contentW - 2*v.gap
+	for i := first; i <= last; i++ {
+		x := offX + v.gap + (inner-v.widths[i])/2
+		y := v.tops[i] - sy
+		v.drawPage(gtx, i, dpi, image.Pt(int(math.Round(x)), int(math.Round(y))), paper)
+	}
+
+	v.drawScrollbar(gtx, sy)
+	area.Pop()
+	return layout.Dimensions{Size: v.viewSize}
+}
+
+func (v *Viewer) drawPage(gtx layout.Context, i, dpi int, at image.Point, paper color.NRGBA) {
+	w, h := int(v.widths[i]), int(v.heights[i])
+	defer op.Offset(at).Push(gtx.Ops).Pop()
+
+	// soft shadow
+	sh := gtx.Dp(2)
+	paint.FillShape(gtx.Ops, color.NRGBA{A: 40}, clip.Rect{Min: image.Pt(sh, sh), Max: image.Pt(w+sh, h+sh)}.Op())
+
+	e, _ := v.r.Best(i, dpi)
+	if e == nil {
+		paint.FillShape(gtx.Ops, paper, clip.Rect{Max: image.Pt(w, h)}.Op())
+		return
+	}
+	defer clip.Rect{Max: image.Pt(w, h)}.Push(gtx.Ops).Pop()
+	sx := float32(w) / float32(e.Size.X)
+	sy := float32(h) / float32(e.Size.Y)
+	defer op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(sx, sy))).Push(gtx.Ops).Pop()
+	defer clip.Rect{Max: e.Size}.Push(gtx.Ops).Pop()
+	e.Op.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+}
+
+func (v *Viewer) drawScrollbar(gtx layout.Context, sy float64) {
+	viewH := float64(v.viewSize.Y)
+	if v.total <= viewH {
+		return
+	}
+	width := gtx.Dp(unit.Dp(10))
+	track := image.Rect(v.viewSize.X-width, 0, v.viewSize.X, v.viewSize.Y)
+	thumbH := math.Max(float64(gtx.Dp(32)), viewH*viewH/v.total)
+	thumbTop := 0.0
+	if m := v.maxScrollY(); m > 0 {
+		thumbTop = sy / m * (viewH - thumbH)
+	}
+
+	st := op.Offset(track.Min).Push(gtx.Ops)
+	local := image.Rectangle{Max: track.Size()}
+	a := clip.Rect(local).Push(gtx.Ops)
+	event.Op(gtx.Ops, &v.bar)
+	pointer.CursorDefault.Add(gtx.Ops)
+	a.Pop()
+	v.handleScrollbar(gtx, local, thumbTop, thumbH)
+
+	alpha := uint8(90)
+	if v.barDrag {
+		alpha = 160
+	}
+	pad := gtx.Dp(2)
+	thumb := image.Rect(pad, int(thumbTop), width-pad, int(thumbTop+thumbH))
+	paint.FillShape(gtx.Ops, color.NRGBA{R: 128, G: 128, B: 128, A: alpha},
+		clip.UniformRRect(thumb, gtx.Dp(4)).Op(gtx.Ops))
+	st.Pop()
+}
+
+func clampF(x, lo, hi float64) float64 {
+	if hi < lo {
+		return lo
+	}
+	return math.Min(math.Max(x, lo), hi)
+}
+
+func clampInt(x, lo, hi int) int {
+	if hi < lo {
+		return lo
+	}
+	return min(max(x, lo), hi)
+}
