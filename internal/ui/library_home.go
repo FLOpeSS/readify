@@ -19,7 +19,6 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
@@ -226,8 +225,9 @@ func (v *libraryView) layoutSidebar(gtx layout.Context, pal palette) layout.Dime
 	}
 	items = append(items, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Top: 18, Left: 18, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			l := material.Label(a.th, unit.Sp(19), appName)
-			l.Font.Weight = font.Bold
+			l := material.Label(a.th, tsDisplay, appName)
+			l.Font.Typeface = bookFace
+			l.Font.Weight = font.SemiBold
 			l.Color = pal.barFg
 			return l.Layout(gtx)
 		})
@@ -342,6 +342,7 @@ func (v *libraryView) themeDot(gtx layout.Context, c *widget.Clickable, t imgpro
 		lg := gtx
 		lg.Constraints = layout.Exact(image.Pt(w, h))
 		layout.Center.Layout(lg, l.Layout)
+		focusRing(gtx, c, image.Pt(w, h), r, pal)
 		return layout.Dimensions{Size: image.Pt(w, h)}
 	})
 }
@@ -418,7 +419,9 @@ func (v *libraryView) navRow(click, del *widget.Clickable, ic *widget.Icon, labe
 			}
 			return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				pointer.CursorPointer.Add(gtx.Ops)
-				return row(gtx)
+				d := row(gtx)
+				focusRing(gtx, click, d.Size, gtx.Dp(8), pal)
+				return d
 			})
 		})
 	}
@@ -468,7 +471,7 @@ func (v *libraryView) kbdHint(gtx layout.Context, s string, pal palette) layout.
 	d := layout.Inset{Left: 5, Right: 5, Top: 1, Bottom: 1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		l := material.Caption(v.a.th, s)
 		l.Color = pal.barMuted
-		l.TextSize = unit.Sp(10.5)
+		l.TextSize = tsLabel
 		return l.Layout(gtx)
 	})
 	call := m.Stop()
@@ -639,11 +642,12 @@ func (v *libraryView) layoutHero(gtx layout.Context, pal palette) layout.Dimensi
 								l := material.Caption(a.th, "CONTINUE READING")
 								l.Color = pal.accent
 								l.Font.Weight = font.SemiBold
-								l.TextSize = unit.Sp(10.5)
+								l.TextSize = tsLabel
 								return l.Layout(gtx)
 							}),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								l := material.Label(a.th, unit.Sp(17), librarian.CleanTitle(b.Title))
+								l := material.Label(a.th, tsTitle, librarian.CleanTitle(b.Title))
+								l.Font.Typeface = bookFace
 								l.Color = pal.barFg
 								l.Font.Weight = font.SemiBold
 								l.MaxLines = 2
@@ -706,7 +710,9 @@ func (v *libraryView) layoutCard(gtx layout.Context, pal palette, b library.Book
 		pointer.CursorPointer.Add(gtx.Ops)
 		dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return v.layoutCover(gtx, pal, b, image.Pt(w, coverH), c.click.Hovered())
+				d := v.layoutCover(gtx, pal, b, image.Pt(w, coverH), c.click.Hovered())
+				focusRing(gtx, &c.click, d.Size, gtx.Dp(4), pal)
+				return d
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !started || finished {
@@ -721,6 +727,7 @@ func (v *libraryView) layoutCard(gtx layout.Context, pal palette, b library.Book
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				l := material.Body2(a.th, librarian.CleanTitle(b.Title))
+				l.Font.Typeface = bookFace
 				l.MaxLines = 2
 				l.Color = pal.barFg
 				l.Font.Weight = font.Medium

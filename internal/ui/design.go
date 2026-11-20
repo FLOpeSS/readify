@@ -25,6 +25,31 @@ import (
 // uiFace is the interface font: Inter when installed, else Noto Sans.
 const uiFace font.Typeface = "Inter, Noto Sans, Cantarell, sans-serif"
 
+// Type scale: every text size in the interface comes from here.
+const (
+	tsLabel   unit.Sp = 10.5 // uppercase section labels and eyebrows (semibold)
+	tsCaption unit.Sp = 12   // secondary lines, counts, shortcuts
+	tsBody    unit.Sp = 14   // interface text (the theme's default)
+	tsLead    unit.Sp = 16   // section headings, editors
+	tsTitle   unit.Sp = 19   // book titles in focus (hero, top bar)
+	tsDisplay unit.Sp = 22   // the readify wordmark
+)
+
+// bookFace is for things that are books (titles, quotes); the interface
+// itself stays in uiFace. The same serif reflow uses for reading.
+const bookFace = reflowSerif
+
+// focusRing outlines a control that has keyboard focus (Tab), so keyboard
+// users always see where they are.
+func focusRing(gtx layout.Context, c *widget.Clickable, size image.Point, radius int, pal palette) {
+	if !gtx.Focused(c) {
+		return
+	}
+	w := gtx.Dp(2)
+	r := image.Rectangle{Max: size}.Inset(-w)
+	paint.FillShape(gtx.Ops, pal.accent, clip.Stroke{Path: clip.UniformRRect(r, radius+w).Path(gtx.Ops), Width: float32(w)}.Op())
+}
+
 // tag identifies an event handler (Gio tells handlers apart by address).
 // It must not be an empty struct: Go may give empty fields that sit next
 // to each other the same address, which made unrelated handlers share
@@ -52,12 +77,13 @@ type palette struct {
 func (a *App) palette() palette {
 	switch a.theme() {
 	case imgproc.ThemeDark:
+		// ink-blue night: greys tinted toward the accent, never pure black
 		return palette{
-			bar: rgb(0x1a1a1c), barFg: rgb(0xe6e6e6), barMuted: rgb(0x8e8e93),
-			accent: rgb(0x7aa7ff), accentSoft: rgb(0x23304a), onAccent: rgb(0x0e1424),
-			sidebar: rgb(0x18181a), hover: color.NRGBA{255, 255, 255, 16},
-			bg: rgb(0x121212), surface: rgb(0x222224), line: rgb(0x2e2e30),
-			track: rgb(0x3a3a3c), shadow: color.NRGBA{A: 110},
+			bar: rgb(0x171a21), barFg: rgb(0xe7eaf0), barMuted: rgb(0x959caa),
+			accent: rgb(0x7fa8ff), accentSoft: rgb(0x1f2b45), onAccent: rgb(0x0b1020),
+			sidebar: rgb(0x14171d), hover: color.NRGBA{200, 215, 255, 16},
+			bg: rgb(0x101318), surface: rgb(0x1e222a), line: rgb(0x2a2f39),
+			track: rgb(0x333946), shadow: color.NRGBA{A: 120},
 		}
 	case imgproc.ThemeSepia:
 		return palette{
@@ -68,12 +94,13 @@ func (a *App) palette() palette {
 			track: rgb(0xe3d6bc), shadow: color.NRGBA{60, 40, 10, 60},
 		}
 	default:
+		// cool paper-white: greys leaning toward the ink-blue accent
 		return palette{
-			bar: rgb(0xfbfaf8), barFg: rgb(0x1f1f1f), barMuted: rgb(0x6e6b66),
-			accent: rgb(0x2f62d9), accentSoft: rgb(0xe3e8f6), onAccent: rgb(0xffffff),
-			sidebar: rgb(0xefede8), hover: color.NRGBA{0, 0, 0, 13},
-			bg: rgb(0xf6f5f2), surface: rgb(0xffffff), line: rgb(0xe2dfd9),
-			track: rgb(0xe8e5df), shadow: color.NRGBA{A: 45},
+			bar: rgb(0xfafbfd), barFg: rgb(0x161a22), barMuted: rgb(0x566072),
+			accent: rgb(0x2958c9), accentSoft: rgb(0xe1e8f8), onAccent: rgb(0xffffff),
+			sidebar: rgb(0xeaedf3), hover: color.NRGBA{20, 40, 90, 14},
+			bg: rgb(0xf3f5f9), surface: rgb(0xffffff), line: rgb(0xdce1ea),
+			track: rgb(0xe2e7ef), shadow: color.NRGBA{16, 24, 40, 40},
 		}
 	}
 }
@@ -145,6 +172,7 @@ func (a *App) iconButton(c *widget.Clickable, ic *widget.Icon, active bool, pal 
 			ic.Layout(igtx, col)
 			t.Pop()
 			pointer.CursorPointer.Add(gtx.Ops)
+			focusRing(gtx, c, image.Pt(sz, sz), r, pal)
 			return layout.Dimensions{Size: image.Pt(sz, sz)}
 		})
 	}
@@ -174,6 +202,7 @@ func (a *App) flatButton(c *widget.Clickable, label string, active bool, pal pal
 			}
 			pointer.CursorPointer.Add(gtx.Ops)
 			call.Add(gtx.Ops)
+			focusRing(gtx, c, dims.Size, gtx.Dp(8), pal)
 			return dims
 		})
 	}
@@ -213,6 +242,7 @@ func (a *App) primaryButton(c *widget.Clickable, ic *widget.Icon, label string, 
 			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(9)).Op(gtx.Ops))
 			pointer.CursorPointer.Add(gtx.Ops)
 			call.Add(gtx.Ops)
+			focusRing(gtx, c, dims.Size, gtx.Dp(9), pal)
 			return dims
 		})
 	}
@@ -258,6 +288,7 @@ func (a *App) segmented(gtx layout.Context, clicks []widget.Clickable, labels []
 				}
 				pointer.CursorPointer.Add(gtx.Ops)
 				call.Add(gtx.Ops)
+				focusRing(gtx, &clicks[i], d.Size, gtx.Dp(7), pal)
 				return d
 			})
 		}
@@ -302,6 +333,7 @@ func (a *App) toggleRow(gtx layout.Context, c *widget.Clickable, label string, o
 						x = w - k - gtx.Dp(2)
 					}
 					paint.FillShape(gtx.Ops, rgb(0xffffff), clip.Ellipse(image.Rect(x, gtx.Dp(2), x+k, gtx.Dp(2)+k)).Op(gtx.Ops))
+					focusRing(gtx, c, image.Pt(w, h), h/2, pal)
 					return layout.Dimensions{Size: image.Pt(w, h)}
 				}),
 			)
@@ -315,7 +347,7 @@ func (a *App) sectionLabel(text string, pal palette) layout.Widget {
 		l := material.Caption(a.th, text)
 		l.Color = pal.barMuted
 		l.Font.Weight = font.SemiBold
-		l.TextSize = unit.Sp(10.5)
+		l.TextSize = tsLabel
 		return l.Layout(gtx)
 	}
 }
@@ -380,6 +412,7 @@ func (a *App) menuItem(c *widget.Clickable, ic *widget.Icon, label, hint string,
 			}
 			pointer.CursorPointer.Add(gtx.Ops)
 			call.Add(gtx.Ops)
+			focusRing(gtx, c, d.Size, gtx.Dp(7), pal)
 			return d
 		})
 	}
@@ -403,6 +436,7 @@ func (a *App) swatchChoice(gtx layout.Context, c *widget.Clickable, t imgproc.Th
 				}
 				paint.FillShape(gtx.Ops, ring, clip.UniformRRect(rect, r).Op(gtx.Ops))
 				paint.FillShape(gtx.Ops, paper, clip.UniformRRect(rect.Inset(inset), max(0, r-inset)).Op(gtx.Ops))
+				focusRing(gtx, c, image.Pt(w, h), r, pal)
 				l := material.Body1(a.th, "Aa")
 				l.Font.Typeface = reflowSerif
 				l.Color = ink

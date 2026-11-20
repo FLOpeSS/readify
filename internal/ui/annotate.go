@@ -19,7 +19,6 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
@@ -531,7 +530,7 @@ func (a *App) layoutNoteEditor(gtx layout.Context, pal palette) {
 					d := layout.UniformInset(10).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						e := material.Editor(a.th, &u.noteEd, "Write your thoughts…")
 						e.HintColor = pal.barMuted
-						e.TextSize = unit.Sp(15)
+						e.TextSize = tsLead
 						return e.Layout(gtx)
 					})
 					call := m.Stop()

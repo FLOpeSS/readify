@@ -236,6 +236,7 @@ func (a *App) layoutTopBar(gtx layout.Context, pal palette, interactive bool) {
 				return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						l := material.Body2(a.th, b.title)
+						l.Font.Typeface = bookFace
 						l.Font.Weight = font.SemiBold
 						l.Color = pal.barFg
 						l.MaxLines = 1
@@ -323,7 +324,7 @@ func (a *App) bottomRow(gtx layout.Context, pal palette, cur, n int, muted func(
 				gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(40), gtx.Dp(40)
 				gtx.Constraints.Min.Y = 0
 				e := material.Editor(a.th, &a.pageEd, "")
-				e.TextSize = unit.Sp(12)
+				e.TextSize = tsCaption
 				e.Color = pal.barFg
 				return e.Layout(gtx)
 			}),

@@ -35,12 +35,12 @@ func TestThemeBackgroundPaper(t *testing.T) {
 	wantBg := map[Theme]color.NRGBA{
 		ThemeLight: {0xE8, 0xE8, 0xE8, 0xFF},
 		ThemeSepia: {0xDC, 0xD3, 0xBF, 0xFF},
-		ThemeDark:  {0x12, 0x12, 0x12, 0xFF},
+		ThemeDark:  {0x10, 0x13, 0x18, 0xFF},
 	}
 	wantPaper := map[Theme]color.NRGBA{
 		ThemeLight: {0xFF, 0xFF, 0xFF, 0xFF},
 		ThemeSepia: {244, 236, 216, 0xFF},
-		ThemeDark:  {30, 30, 30, 0xFF},
+		ThemeDark:  {27, 30, 37, 0xFF},
 	}
 	for th, want := range wantBg {
 		if got := th.Background(); got != want {
@@ -81,21 +81,22 @@ func TestApplyThemeLightNoop(t *testing.T) {
 func TestApplyThemeDark(t *testing.T) {
 	img := onePixel(255, 255, 255)
 	ApplyTheme(img, ThemeDark)
-	near(t, img.Pix[0], 30, 2)
+	near(t, img.Pix[0], 27, 2)
 	near(t, img.Pix[1], 30, 2)
-	near(t, img.Pix[2], 30, 2)
+	near(t, img.Pix[2], 37, 2)
 
 	img = onePixel(0, 0, 0)
 	ApplyTheme(img, ThemeDark)
-	near(t, img.Pix[0], 218, 2)
-	near(t, img.Pix[1], 218, 2)
-	near(t, img.Pix[2], 218, 2)
+	near(t, img.Pix[0], 222, 2)
+	near(t, img.Pix[1], 226, 2)
+	near(t, img.Pix[2], 232, 2)
 
+	// mid-grey lands halfway between the (blue-tinted) ink and paper
 	img = onePixel(128, 128, 128)
 	ApplyTheme(img, ThemeDark)
 	near(t, img.Pix[0], 124, 2)
-	near(t, img.Pix[1], 124, 2)
-	near(t, img.Pix[2], 124, 2)
+	near(t, img.Pix[1], 128, 2)
+	near(t, img.Pix[2], 134, 2)
 }
 
 func TestApplyThemeDarkRedStaysReddish(t *testing.T) {

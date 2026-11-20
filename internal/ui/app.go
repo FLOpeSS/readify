@@ -168,7 +168,7 @@ func Run(initialPath string) error {
 func newTheme() *material.Theme {
 	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
-	th.TextSize = unit.Sp(14)
+	th.TextSize = tsBody
 	th.Face = uiFace
 	return th
 }

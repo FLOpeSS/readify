@@ -41,7 +41,7 @@ func (t Theme) Background() color.NRGBA {
 	case ThemeSepia:
 		return color.NRGBA{0xDC, 0xD3, 0xBF, 0xFF}
 	case ThemeDark:
-		return color.NRGBA{0x12, 0x12, 0x12, 0xFF}
+		return color.NRGBA{0x10, 0x13, 0x18, 0xFF}
 	default:
 		return color.NRGBA{0xE8, 0xE8, 0xE8, 0xFF}
 	}
@@ -63,8 +63,9 @@ func (t Theme) Paper() color.NRGBA {
 var (
 	sepiaPaper = color.NRGBA{244, 236, 216, 255}
 	sepiaInk   = color.NRGBA{59, 46, 30, 255}
-	darkPaper  = color.NRGBA{30, 30, 30, 255}
-	darkInk    = color.NRGBA{218, 218, 218, 255}
+	// ink-blue night, matching the app's dark interface
+	darkPaper = color.NRGBA{27, 30, 37, 255}
+	darkInk   = color.NRGBA{222, 226, 232, 255}
 )
 
 // themeTables holds per-channel, per-lightness offset lookup tables. For an
