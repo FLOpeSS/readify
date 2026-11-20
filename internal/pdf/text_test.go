@@ -119,3 +119,26 @@ func runeIndex(hay, needle []rune) int {
 	}
 	return -1
 }
+
+func TestRotatedChars(t *testing.T) {
+	path := os.Getenv("READER_TEST_PDF")
+	if path == "" {
+		t.Skip("READER_TEST_PDF not set")
+	}
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	l, err := d.TextLayout(min(10, d.PageCount()-1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rotated []rune
+	for _, c := range l.Chars {
+		if c.Rotated {
+			rotated = append(rotated, c.R)
+		}
+	}
+	t.Logf("%d of %d chars rotated: %q", len(rotated), len(l.Chars), string(rotated))
+}

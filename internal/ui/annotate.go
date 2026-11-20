@@ -319,7 +319,7 @@ func (a *App) handleAnnotClicks(gtx layout.Context) {
 	for _, r := range u.rows {
 		if r.click.Clicked(gtx) {
 			if an, ok := u.byID[r.id]; ok {
-				b.viewer.GoToPage(an.Page)
+				a.goToPage(an.Page)
 				if an.Kind == library.AnnotHighlight {
 					u.popup, u.popupID = popupMark, an.ID
 				}

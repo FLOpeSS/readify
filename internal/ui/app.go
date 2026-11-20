@@ -52,6 +52,9 @@ type book struct {
 	id      int64 // library ID
 	ann     annotUI
 	comfort comfortUI
+	ocr     ocrUI
+	reflow  reflowUI
+	bgWG    sync.WaitGroup // background work that reads the document
 
 	tab       int // sidebar: 0 contents, 1 search
 	btnTabs   [3]widget.Clickable
@@ -79,6 +82,8 @@ type App struct {
 	prefs state.Prefs
 
 	closing sync.WaitGroup // books being closed in the background
+	ocrJob  *ocrJob        // text recognition in progress (at most one)
+	reopen  string         // book to reopen from its new OCR copy when the user is not editing
 	db      *library.DB
 	lib     *librarian.Librarian
 	libView *libraryView
@@ -96,8 +101,8 @@ type App struct {
 	lastTitle  string
 
 	// widgets
-	btnOpen, btnTOC, btnZoomOut, btnZoomIn, btnFit, btnCrop, btnTheme, btnClose, btnBookmark, btnBack, btnListen, btnRuler widget.Clickable
-	pageEd                                                                                                                 widget.Editor
+	btnOpen, btnTOC, btnZoomOut, btnZoomIn, btnFit, btnCrop, btnTheme, btnClose, btnBookmark, btnBack, btnListen, btnRuler, btnReflow widget.Clickable
+	pageEd                                                                                                                            widget.Editor
 }
 
 // Run opens the window and blocks until it is closed.
@@ -140,6 +145,8 @@ func Run(initialPath string) error {
 	for {
 		switch e := a.w.Event().(type) {
 		case app.DestroyEvent:
+			a.cancelOCR()
+			a.waitOCR(15 * time.Second)
 			a.closeBookWait() // stop audio and close the file before exiting
 			a.lib.Close()
 			a.db.Close()
@@ -184,7 +191,19 @@ func (a *App) openAt(path string, page int) {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	doc, err := pdf.Open(path)
+	// Scanned books open from their searchable (OCR) copy when there is
+	// one; everything else (position, notes, library) uses the original.
+	src, isCopy := openSource(path)
+	doc, err := pdf.Open(src)
+	if err != nil && isCopy {
+		// A damaged searchable copy must never lock the book out.
+		log.Printf("OCR copy %s unusable (%v); opening the original", src, err)
+		isCopy = false
+		doc, err = pdf.Open(path)
+	}
+	if err == nil && isCopy {
+		doc.Path = path
+	}
 	if err != nil {
 		if errors.Is(err, pdf.ErrPassword) {
 			a.flash(filepath.Base(path) + ": password-protected PDFs are not supported yet")
@@ -229,6 +248,12 @@ func (a *App) openAt(path string, page int) {
 	}(b.cropCh)
 
 	a.book = b
+	if saved.Reflow {
+		a.toggleReflow() // reopen in reflow mode, at the saved place
+		b.reflow.restore = &layout.Position{First: saved.ReflowAt, Offset: saved.ReflowOff}
+	}
+	b.ocr.isCopy = isCopy
+	a.checkScanned()
 	a.loadAnnots()
 	a.markDirty()
 	a.saveNow() // records LastOpened so it shows in "Recent"
@@ -252,7 +277,11 @@ func (a *App) closeBook() {
 		if b.comfort.defCancel != nil {
 			b.comfort.defCancel()
 		}
+		if b.reflow.cancel != nil {
+			b.reflow.cancel() // stop analyzing pages for reflow
+		}
 		b.comfort.previewWG.Wait() // link previews render from the document
+		b.bgWG.Wait()              // e.g. the scan check
 		b.r.Close()
 		b.viewer.Close()
 		<-b.cropCh
@@ -267,6 +296,28 @@ func (a *App) closeBook() {
 func (a *App) closeBookWait() {
 	a.closeBook()
 	a.closing.Wait()
+}
+
+// goToPage shows page p in whichever mode is active (page view or reflow).
+func (a *App) goToPage(p int) {
+	b := a.book
+	b.viewer.GoToPage(p)
+	if b.reflow.on {
+		b.reflow.target = p
+		if !b.reflow.building {
+			a.reflowScrollTo(p)
+		}
+	}
+}
+
+// pageOnly hides a toolbar control that only applies to the page view.
+func (a *App) pageOnly(w layout.Widget) layout.FlexChild {
+	return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		if a.book != nil && a.book.reflow.on {
+			return layout.Dimensions{}
+		}
+		return w(gtx)
+	})
 }
 
 func (a *App) markDirty() {
@@ -289,6 +340,9 @@ func (a *App) saveNow() {
 			Offset:     clampF(frac, -1, 1),
 			Zoom:       zoom,
 			Crop:       b.r.Style().Crop,
+			Reflow:     b.reflow.on,
+			ReflowAt:   b.reflow.list.Position.First,
+			ReflowOff:  b.reflow.list.Position.Offset,
 			PageCount:  b.doc.PageCount(),
 			Title:      b.title,
 			LastOpened: time.Now(),
@@ -375,6 +429,8 @@ func (a *App) frame(gtx layout.Context) {
 		}
 	}
 
+	a.pollOCR(gtx)
+
 	pal := a.palette()
 	a.th.Palette.Fg = pal.barFg
 	a.th.Palette.Bg = pal.bar
@@ -408,8 +464,15 @@ func (a *App) frame(gtx layout.Context) {
 						return a.layoutSidebar(gtx, pal)
 					}),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						if a.book.reflow.on {
+							dims := a.layoutReflow(gtx, pal)
+							a.layoutOCRBanner(gtx, pal)
+							a.layoutReadingBar(gtx, pal)
+							return dims
+						}
 						t := a.theme()
 						dims := a.book.viewer.Layout(gtx, t.Background(), t.Paper(), pal.accent)
+						a.layoutOCRBanner(gtx, pal)
 						a.layoutAnnotOverlays(gtx, pal)
 						a.layoutLinkPreview(gtx, pal)
 						a.layoutReadingBar(gtx, pal)
@@ -460,7 +523,7 @@ func (a *App) handleKeys(gtx layout.Context) {
 			key.Filter{Name: "G", Required: ctrlMod},
 			key.Filter{Name: "F", Required: ctrlMod},
 			key.Filter{Name: "B", Required: ctrlMod},
-			key.Filter{Name: "L"}, key.Filter{Name: "R"},
+			key.Filter{Name: "L"}, key.Filter{Name: "R"}, key.Filter{Name: "V"},
 			key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt},
 			key.Filter{Name: key.NameRightArrow, Required: key.ModAlt},
 			key.Filter{Name: key.NameDeleteBackward},
@@ -515,6 +578,13 @@ func (a *App) handleKeys(gtx layout.Context) {
 		v := b.viewer
 		line := float64(gtx.Dp(56))
 		alt := e.Modifiers.Contain(key.ModAlt)
+		if e.Name == "V" {
+			a.toggleReflow()
+			continue
+		}
+		if b.reflow.on && a.reflowKey(e, gtx) {
+			continue
+		}
 		if alt && e.Name == key.NameLeftArrow {
 			v.Back()
 			continue
@@ -666,6 +736,13 @@ func (a *App) handleClicks(gtx layout.Context) {
 				}
 			}
 		}
+		a.handleOCRClicks(gtx)
+		a.pollReflow()
+		a.handleReflowClicks(gtx)
+		if a.btnReflow.Clicked(gtx) {
+			a.toggleReflow()
+			refocus = true
+		}
 		a.pollReading()
 		a.pollDefinition()
 		a.handleViewerEvents()
@@ -695,14 +772,14 @@ func (a *App) handleClicks(gtx layout.Context) {
 		}
 		for _, h := range b.hits {
 			if h.click.Clicked(gtx) {
-				v.GoToPage(h.hit.Page)
+				a.goToPage(h.hit.Page)
 				refocus = true
 			}
 		}
 		for i := range b.tocClicks {
 			if b.tocClicks[i].Clicked(gtx) {
 				if p := b.doc.Outline()[i].Page; p >= 0 {
-					v.GoToPage(p)
+					a.goToPage(p)
 				}
 				refocus = true
 			}
@@ -714,7 +791,7 @@ func (a *App) handleClicks(gtx layout.Context) {
 			}
 			if s, ok := ev.(widget.SubmitEvent); ok {
 				if n, err := strconv.Atoi(strings.TrimSpace(s.Text)); err == nil {
-					v.GoToPage(n - 1)
+					a.goToPage(n - 1)
 				}
 				refocus = true
 			}
@@ -802,22 +879,23 @@ func (a *App) toolbarRow(gtx layout.Context, pal palette) layout.Dimensions {
 			return l.Layout(gtx)
 		}),
 		sep,
-		layout.Rigid(a.flatButton(&a.btnZoomOut, "−", false, pal)),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		a.pageOnly(a.flatButton(&a.btnZoomOut, "−", false, pal)),
+		a.pageOnly(func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Dp(48)
 			l := material.Body2(a.th, fmt.Sprintf("%d%%", int(v.EffectiveZoom()*100+0.5)))
 			l.Alignment = text.Middle
 			return l.Layout(gtx)
 		}),
-		layout.Rigid(a.flatButton(&a.btnZoomIn, "+", false, pal)),
+		a.pageOnly(a.flatButton(&a.btnZoomIn, "+", false, pal)),
 		sp,
-		layout.Rigid(a.flatButton(&a.btnFit, "Fit", v.FitWidth, pal)),
+		a.pageOnly(a.flatButton(&a.btnFit, "Fit", v.FitWidth, pal)),
 		sep,
+		layout.Rigid(a.flatButton(&a.btnReflow, "Reflow", b.reflow.on, pal)),
 		layout.Rigid(a.flatButton(&a.btnListen, "Listen", b.comfort.narr != nil && b.comfort.narr.Playing(), pal)),
-		layout.Rigid(a.flatButton(&a.btnRuler, "Ruler", v.Ruler, pal)),
+		a.pageOnly(a.flatButton(&a.btnRuler, "Ruler", v.Ruler, pal)),
 		layout.Rigid(a.flatButton(&a.btnBookmark, "Bookmark", a.pageBookmarked(), pal)),
 		sp,
-		layout.Rigid(a.flatButton(&a.btnCrop, "Crop", st.Crop, pal)),
+		a.pageOnly(a.flatButton(&a.btnCrop, "Crop", st.Crop, pal)),
 		sp,
 		layout.Rigid(a.flatButton(&a.btnTheme, a.theme().String(), false, pal)),
 	)

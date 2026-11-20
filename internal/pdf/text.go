@@ -33,8 +33,9 @@ func (r Rect) Union(s Rect) Rect {
 // Char is one character of a page's text layer. Characters PDFium
 // generates (spaces between words, line breaks) may have an empty Box.
 type Char struct {
-	R   rune
-	Box Rect
+	R       rune
+	Box     Rect
+	Rotated bool // drawn at an angle (e.g. vertical text in a margin)
 }
 
 // lineBreakHyphen is how PDFium marks a hyphen it removed at a line end.
@@ -72,6 +73,10 @@ func (d *Document) TextLayout(i int) (*TextLayout, error) {
 		ch := Char{}
 		if len(r) > 0 {
 			ch.R = r[0]
+		}
+		// Angle is in radians; anything not (near) horizontal counts.
+		if a := math.Mod(math.Abs(c.Angle), 2*math.Pi); a > 0.05 && a < 2*math.Pi-0.05 {
+			ch.Rotated = true
 		}
 		p := c.PointPosition
 		if p.Right > p.Left || p.Top > p.Bottom {

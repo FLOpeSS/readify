@@ -1,0 +1,252 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"gioui.org/io/clipboard"
+	"gioui.org/io/event"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+
+	"github.com/sneto/reader/internal/ocr"
+)
+
+// ocrJob is a running OCR of one book. Only one runs at a time; it keeps
+// running when the book is closed.
+type ocrJob struct {
+	path    string // original file
+	bookID  int64
+	title   string
+	started time.Time
+	cancel  context.CancelFunc
+	done    chan error
+}
+
+// ocrUI is the per-book scan state.
+type ocrUI struct {
+	isCopy    bool     // the document shown is the searchable copy
+	scanned   bool     // the book looks scanned (and has no copy)
+	installed bool     // OCR tools and a language pack are available
+	langs     []string // Tesseract languages to use (found off the UI thread)
+	checkCh   chan scanCheck
+	btnOCR    widget.Clickable
+	btnHint   widget.Clickable
+	btnStop   widget.Clickable
+	bannerTag struct{}
+}
+
+type scanCheck struct {
+	scanned, installed bool
+	langs              []string
+}
+
+// openSource returns the file to open for path: its searchable copy when
+// one exists.
+func openSource(path string) (string, bool) {
+	if p, ok := ocr.CopyFor(path); ok {
+		return p, true
+	}
+	return path, false
+}
+
+// checkScanned starts the background check whether the open book is a
+// scan. It uses the document, so closeBook waits for it (bgWG).
+func (a *App) checkScanned() {
+	b := a.book
+	if b.ocr.isCopy {
+		return
+	}
+	b.ocr.checkCh = make(chan scanCheck, 1)
+	ch, doc, inv := b.ocr.checkCh, b.doc, a.invalidate
+	b.bgWG.Add(1)
+	go func() {
+		defer b.bgWG.Done()
+		r := scanCheck{scanned: ocr.NeedsOCR(doc)}
+		if r.scanned {
+			langs, err := ocr.Languages() // runs tesseract once, off the UI thread
+			r.installed, r.langs = err == nil, langs
+		}
+		ch <- r
+		inv()
+	}()
+}
+
+func (a *App) startOCR() {
+	b := a.book
+	if a.ocrJob != nil {
+		a.flash("Text recognition is already running for “" + a.ocrJob.title + "”.")
+		return
+	}
+	langs := b.ocr.langs
+	if len(langs) == 0 {
+		a.flash(ocr.ErrNotInstalled.Error())
+		return
+	}
+	st, err := os.Stat(b.doc.Path)
+	if err != nil {
+		a.flash(err.Error())
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &ocrJob{path: b.doc.Path, bookID: b.id, title: b.title, started: time.Now(), cancel: cancel, done: make(chan error, 1)}
+	a.ocrJob = job
+	dst := ocr.CopyPath(job.path, st.Size(), st.ModTime())
+	inv := a.invalidate
+	go func() {
+		job.done <- ocr.Run(ctx, job.path, dst, langs)
+		inv()
+	}()
+	inv() // start the elapsed-time ticker
+}
+
+// waitOCR waits (bounded) for a cancelled job to clean up its processes.
+func (a *App) waitOCR(limit time.Duration) {
+	if j := a.ocrJob; j != nil {
+		select {
+		case <-j.done:
+		case <-time.After(limit):
+		}
+	}
+}
+
+// reopenFromCopy reopens the open book from its new searchable copy, at
+// the same place, once the user isn't in the middle of writing a note.
+func (a *App) reopenFromCopy() {
+	b := a.book
+	if a.reopen == "" || b == nil || b.doc.Path != a.reopen {
+		a.reopen = ""
+		return
+	}
+	if b.ann.noteFor != 0 {
+		return // try again after the note is saved or cancelled
+	}
+	path := a.reopen
+	a.reopen = ""
+	page, frac := b.viewer.Position()
+	a.closeBook() // saves position, notes and reflow mode
+	a.openAt(path, -1)
+	if a.book != nil {
+		a.book.viewer.SetPosition(page, frac)
+	}
+}
+
+// pollOCR finishes a completed job: the book is reopened from its
+// searchable copy (at the same place) and re-indexed.
+func (a *App) pollOCR(gtx layout.Context) {
+	if b := a.book; b != nil && b.ocr.checkCh != nil {
+		select {
+		case r := <-b.ocr.checkCh:
+			b.ocr.scanned, b.ocr.installed, b.ocr.langs = r.scanned, r.installed, r.langs
+			b.ocr.checkCh = nil
+		default:
+		}
+	}
+	if a.reopen != "" {
+		a.reopenFromCopy()
+	}
+	job := a.ocrJob
+	if job == nil {
+		return
+	}
+	select {
+	case err := <-job.done:
+		a.ocrJob = nil
+		switch {
+		case errors.Is(err, context.Canceled):
+			a.flash("Text recognition cancelled.")
+		case err != nil:
+			a.flash("Text recognition failed: " + err.Error())
+		default:
+			if job.bookID != 0 {
+				a.lib.Reindex(job.bookID)
+			}
+			a.reopen = job.path
+			a.reopenFromCopy()
+			a.flash("Text recognized in “" + job.title + "”: search, selection and read aloud now work.")
+		}
+	default:
+		// tick the elapsed time
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second)})
+	}
+}
+
+func (a *App) cancelOCR() {
+	if a.ocrJob != nil {
+		a.ocrJob.cancel()
+	}
+}
+
+func (a *App) handleOCRClicks(gtx layout.Context) {
+	u := &a.book.ocr
+	if u.btnOCR.Clicked(gtx) {
+		a.startOCR()
+	}
+	if u.btnStop.Clicked(gtx) {
+		a.cancelOCR()
+	}
+	if u.btnHint.Clicked(gtx) {
+		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(ocr.InstallHint))})
+		a.flash("Copied: " + ocr.InstallHint)
+	}
+}
+
+// layoutOCRBanner shows the scan notice or the OCR progress at the top of
+// the page area.
+func (a *App) layoutOCRBanner(gtx layout.Context, pal palette) {
+	b := a.book
+	u := &b.ocr
+	job := a.ocrJob
+	running := job != nil && job.path == b.doc.Path
+	if !running && !u.scanned {
+		return
+	}
+	installed := u.installed
+
+	m := op.Record(gtx.Ops)
+	pg := gtx
+	pg.Constraints.Min = image.Point{}
+	pg.Constraints.Max.X = min(gtx.Constraints.Max.X-gtx.Dp(24), gtx.Dp(760))
+	dims := layout.UniformInset(10).Layout(pg, func(gtx layout.Context) layout.Dimensions {
+		var msg string
+		var buttons []layout.FlexChild
+		switch {
+		case running:
+			el := time.Since(job.started).Round(time.Second)
+			msg = fmt.Sprintf("Recognizing the text of this scan… %d:%02d", int(el.Minutes()), int(el.Seconds())%60)
+			buttons = append(buttons, layout.Rigid(a.flatButton(&u.btnStop, "Cancel", false, pal)))
+		case !installed:
+			msg = "This book is a scan, so its text can't be searched, selected or read aloud. Text recognition needs: " + ocr.InstallHint
+			buttons = append(buttons, layout.Rigid(a.flatButton(&u.btnHint, "Copy command", false, pal)))
+		default:
+			msg = "This book is a scan, so its text can't be searched, selected or read aloud."
+			buttons = append(buttons, layout.Rigid(a.flatButton(&u.btnOCR, "Make searchable", true, pal)))
+		}
+		children := []layout.FlexChild{layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			l := material.Body2(a.th, msg)
+			l.Color = pal.barFg
+			return l.Layout(gtx)
+		}), layout.Rigid(layout.Spacer{Width: 10}.Layout)}
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, append(children, buttons...)...)
+	})
+	call := m.Stop()
+	at := image.Pt((gtx.Constraints.Max.X-dims.Size.X)/2, gtx.Dp(12))
+	defer op.Offset(at).Push(gtx.Ops).Pop()
+	r := gtx.Dp(10)
+	paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, pal.accent, clip.Rect(image.Rect(0, r, gtx.Dp(3), dims.Size.Y-r)).Op())
+	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
+	event.Op(gtx.Ops, &u.bannerTag)
+	area.Pop()
+	call.Add(gtx.Ops)
+}

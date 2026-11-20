@@ -85,3 +85,112 @@ func TestOverlaysRender(t *testing.T) {
 	c.hoverSeen, c.hoverAt = h.v.hoverLink, time.Now().Add(-time.Second)
 	draw("external link preview", func(gtx layout.Context) { a.layoutLinkPreview(gtx, pal) })
 }
+
+// TestReflowMode builds the reflowed book, checks the position follows
+// when switching modes, and draws it in every text setting.
+func TestReflowMode(t *testing.T) {
+	h := openViewer(t, 45)
+	a := &App{th: material.NewTheme(), prefs: state.Prefs{SpeechRate: 1}, msgCh: make(chan string, 4)}
+	a.th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()), text.NoSystemFonts())
+	a.book = &book{doc: h.v.doc, r: h.v.r, viewer: h.v, title: "Test"}
+	t.Cleanup(func() {
+		if c := a.book.reflow.cancel; c != nil {
+			c()
+		}
+		a.book.bgWG.Wait()
+	})
+	pal := a.palette()
+
+	h.v.SetPosition(41, 0)
+	h.frame()
+	start := time.Now()
+	a.toggleReflow()
+	u := &a.book.reflow
+	for u.building && time.Since(start) < 20*time.Second {
+		a.pollReflow()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if u.building || len(u.blocks) == 0 {
+		t.Fatalf("reflow not built (building=%v, %d blocks)", u.building, len(u.blocks))
+	}
+	t.Logf("%d blocks for %d pages in %v", len(u.blocks), h.v.doc.PageCount(), time.Since(start))
+	top, ok := a.reflowTopBlock()
+	if !ok || top.Spans[len(top.Spans)-1].Page < 41 || top.Spans[0].Page > 42 {
+		t.Fatalf("reflow opened at %+v, want around page 42", top.Spans)
+	}
+
+	var router input.Router
+	var ops op.Ops
+	for _, sans := range []bool{false, true} {
+		for _, size := range []float64{12, 19, 40} {
+			a.prefs.ReflowSans, a.prefs.ReflowSize = sans, size
+			ops.Reset()
+			gtx := layout.Context{Ops: &ops, Constraints: layout.Exact(image.Pt(900, 700)),
+				Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Source: router.Source(), Now: time.Now()}
+			a.layoutReflow(gtx, pal)
+			router.Frame(&ops)
+		}
+	}
+
+	// Scroll down a few screens, switch back: the page view follows.
+	for range 6 {
+		a.reflowScroll(600)
+		ops.Reset()
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Exact(image.Pt(900, 700)),
+			Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Source: router.Source(), Now: time.Now()}
+		a.layoutReflow(gtx, pal)
+	}
+	top, _ = a.reflowTopBlock()
+	a.toggleReflow()
+	h.frame()
+	// The paragraph is shown a third down the window; that is the page
+	// being read (the window's top edge may still show the page before).
+	if p := h.v.CurrentPage(); p != top.Spans[0].Page {
+		t.Errorf("back in page view reading page %d, want %d", p+1, top.Spans[0].Page+1)
+	}
+}
+
+// TestReflowNavigation: jumping to a page (contents, search hit, page box)
+// while in reflow mode moves the reflowed text, not only the hidden pages.
+func TestReflowNavigation(t *testing.T) {
+	h := openViewer(t, 45)
+	a := &App{th: material.NewTheme(), prefs: state.Prefs{SpeechRate: 1}, msgCh: make(chan string, 4)}
+	a.book = &book{doc: h.v.doc, r: h.v.r, viewer: h.v, title: "Test"}
+	t.Cleanup(func() {
+		if c := a.book.reflow.cancel; c != nil {
+			c()
+		}
+		a.book.bgWG.Wait()
+	})
+	h.v.SetPosition(5, 0)
+	h.frame()
+	a.toggleReflow()
+	u := &a.book.reflow
+	for deadline := time.Now().Add(20 * time.Second); u.building && time.Now().Before(deadline); {
+		a.pollReflow()
+		time.Sleep(5 * time.Millisecond)
+	}
+	a.goToPage(41)
+	top, ok := a.reflowTopBlock()
+	if !ok || top.Spans[len(top.Spans)-1].Page < 41 {
+		t.Fatalf("reflow did not move to page 42: top block %+v", top.Spans)
+	}
+	// Toggling off while a build runs cancels it without a spurious flash.
+	a.toggleReflow()
+	a.toggleReflow() // on: uses the built blocks
+	if u.building {
+		t.Fatal("blocks should be reused")
+	}
+	u.blocks = nil
+	a.toggleReflow() // off
+	a.toggleReflow() // on: rebuilds
+	a.toggleReflow() // off during the build
+	if u.building || u.on {
+		t.Fatal("turning reflow off should stop the build")
+	}
+	select {
+	case m := <-a.msgCh:
+		t.Fatalf("unexpected message %q", m)
+	default:
+	}
+}

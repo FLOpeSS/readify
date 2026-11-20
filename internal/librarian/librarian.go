@@ -15,6 +15,7 @@ import (
 
 	"github.com/sneto/reader/internal/covers"
 	"github.com/sneto/reader/internal/library"
+	"github.com/sneto/reader/internal/ocr"
 	"github.com/sneto/reader/internal/pdf"
 )
 
@@ -36,7 +37,8 @@ type Librarian struct {
 	mu         sync.Mutex
 	status     Status
 	lastNotify time.Time
-	gen        uint64 // bumps whenever books change, so the UI knows to reload
+	gen        uint64         // bumps whenever books change, so the UI knows to reload
+	reindex    map[int64]bool // books whose text must be indexed again (e.g. after OCR)
 
 	kick   chan struct{}
 	ctx    context.Context
@@ -202,7 +204,22 @@ func (l *Librarian) pass() {
 		l.changed()
 	}
 
-	// 3. Full-text index.
+	// 3. Full-text index: books asked for explicitly first (just OCR'd),
+	// then all books never indexed.
+	l.mu.Lock()
+	again := l.reindex
+	l.reindex = nil
+	l.mu.Unlock()
+	for id := range again {
+		if l.stopped() {
+			return
+		}
+		if b, err := l.db.Get(id); err == nil {
+			if err := l.index(b); err != nil && !errors.Is(err, context.Canceled) {
+				log.Printf("librarian: reindex %s: %v", b.Path, err)
+			}
+		}
+	}
 	pending, err := l.db.NeedsIndex()
 	if err != nil {
 		log.Printf("librarian: needs index: %v", err)
@@ -288,8 +305,30 @@ func (l *Librarian) makeCover(b library.Book) error {
 	return covers.Generate(doc, covers.Path(b.Path, b.Size, b.ModTime))
 }
 
+// Reindex indexes a book's text again in the background, e.g. after a
+// searchable copy was made with OCR.
+func (l *Librarian) Reindex(id int64) {
+	// Recorded in the database (not only in memory), so a quit or crash
+	// before the indexer gets to it doesn't leave the book unsearchable.
+	if err := l.db.ResetIndex(id); err != nil {
+		log.Printf("librarian: reindex %d: %v", id, err)
+		l.mu.Lock()
+		if l.reindex == nil {
+			l.reindex = map[int64]bool{}
+		}
+		l.reindex[id] = true
+		l.mu.Unlock()
+	}
+	l.Rescan()
+}
+
 func (l *Librarian) index(b library.Book) error {
-	doc, err := pdf.Open(b.Path)
+	// Scanned books have their text in the OCR copy.
+	src := b.Path
+	if p, ok := ocr.CopyFor(b.Path); ok {
+		src = p
+	}
+	doc, err := pdf.Open(src)
 	if err != nil {
 		return err
 	}

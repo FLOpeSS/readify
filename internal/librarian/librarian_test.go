@@ -1,6 +1,8 @@
 package librarian
 
 import (
+	"context"
+	"image"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,6 +12,8 @@ import (
 
 	"github.com/sneto/reader/internal/covers"
 	"github.com/sneto/reader/internal/library"
+	"github.com/sneto/reader/internal/ocr"
+	"github.com/sneto/reader/internal/pdf"
 )
 
 // waitIdle waits until the librarian reports it is not busy.
@@ -188,4 +192,85 @@ func TestRealBook(t *testing.T) {
 		t.Logf("%-22q %3d pages in %6v (p. %s…); first: …%s… [%s]", q, len(hits), time.Since(start).Round(time.Microsecond),
 			strings.Join(pages, ","), h.Snippet, strings.Join(marked, ", "))
 	}
+}
+
+// TestScannedBookBecomesSearchable runs the whole OCR path: a scan is
+// imported (no text), OCR makes a searchable copy, Reindex is recorded in
+// the database, and the indexer then finds words from the scan.
+func TestScannedBookBecomesSearchable(t *testing.T) {
+	book := os.Getenv("READER_TEST_PDF")
+	if book == "" {
+		t.Skip("READER_TEST_PDF not set")
+	}
+	langs, err := ocr.Languages()
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	src, err := pdf.Open(book)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.PageCount() < 11 {
+		src.Close()
+		t.Skip("needs the Brás Cubas test book")
+	}
+	img, err := src.Render(10, 150, pdf.Crop{})
+	src.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan := filepath.Join(t.TempDir(), "scan.pdf")
+	if err := ocr.WriteScannedPDF(scan, []image.Image{img}); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := library.Open(filepath.Join(t.TempDir(), "lib.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	l := New(db, func() {})
+	defer l.Close()
+	b, err := l.AddFile(scan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitIndexed := func() {
+		t.Helper()
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			got, _ := db.Get(b.ID)
+			if !got.IndexedAt.IsZero() && !l.Status().Busy {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("not indexed in time")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	waitIndexed()
+	if hits, _ := db.SearchBook(b.ID, "pascal", 5); len(hits) != 0 {
+		t.Fatal("a scan without OCR should have no searchable text")
+	}
+
+	st, _ := os.Stat(scan)
+	if err := ocr.Run(context.Background(), scan, ocr.CopyPath(scan, st.Size(), st.ModTime()), langs); err != nil {
+		t.Fatal(err)
+	}
+	l.Reindex(b.ID)
+	if got, _ := db.Get(b.ID); !got.IndexedAt.IsZero() {
+		// Reindex must be recorded durably (survives a restart).
+		if again, _ := db.NeedsIndex(); len(again) == 0 {
+			t.Fatal("reindex was not recorded in the database")
+		}
+	}
+	waitIndexed()
+	hits, err := db.SearchBook(b.ID, "pascal", 5)
+	if err != nil || len(hits) == 0 {
+		t.Fatalf("after OCR the scan should be searchable: %v %v", hits, err)
+	}
+	t.Logf("found in the OCR'd scan: …%s…", hits[0].Snippet)
 }

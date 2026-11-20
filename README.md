@@ -8,7 +8,8 @@ Fedora dependencies (other distros: the same libraries under their names):
 
 ```
 sudo dnf install golang gcc wayland-devel libX11-devel libxkbcommon-x11-devel \
-    mesa-libEGL-devel libXcursor-devel vulkan-headers zenity espeak-ng pipewire-utils
+    mesa-libEGL-devel libXcursor-devel vulkan-headers zenity espeak-ng pipewire-utils \
+    ocrmypdf tesseract tesseract-langpack-por   # optional: OCR for scanned books
 ```
 
 Then:
@@ -36,6 +37,11 @@ make test
 - Bookmarks (Ctrl+B) shown as a ribbon on the page
 - Notes tab lists every highlight and bookmark; Export… writes them as Markdown grouped by chapter (works with Obsidian)
 - Notes are kept per file and survive removing a book from the library
+
+**Reflow and scanned books**
+
+- Reflow mode (V or “Reflow”): the book's text re-laid out as one column in your font (serif or sans), size, line spacing and width, in the current theme. Paragraphs, chapter headings, dialogue and words hyphenated across lines are rebuilt from the page layout; running headers, page numbers and margin text are dropped. Switching back and forth keeps your place, and each book remembers its mode
+- Scanned books are detected; “Make searchable” runs OCR (OCRmyPDF + Tesseract) to create a copy with a text layer in `~/.local/share/pdfreader/ocr/`, so search, selection, highlights, read aloud and reflow work on scans. The original file is never changed, and notes and reading position stay attached to it
 
 **Reading comfort**
 
@@ -66,6 +72,7 @@ make test
 | Ctrl+C | Copy selected text |
 | Ctrl+B | Bookmark this page |
 | Esc | Close popup / clear selection |
+| V | Reflow mode on/off (then Ctrl + `+`/`-` change the text size) |
 | L | Read aloud / pause |
 | R | Reading ruler (then J/K move it) |
 | Alt+← / Alt+→, Backspace | Back / forward after following a link |
@@ -90,5 +97,7 @@ make test
 | `internal/speech` | Read-aloud: synthesizer engines (Piper, espeak-ng), narrator with prefetch |
 | `internal/textproc` | Sentence splitting and language detection |
 | `internal/dict` | Word lookup: StarDict reader and Wiktionary client |
+| `internal/reflow` | Page layout analysis: paragraphs and headings for reflow mode |
+| `internal/ocr` | Scan detection and OCR via OCRmyPDF |
 | `internal/state` | Saved reading positions and preferences (`~/.config/pdfreader/state.json`) |
 | `internal/ui` | Window, viewer, toolbar, sidebar, start screen |

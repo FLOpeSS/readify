@@ -17,6 +17,9 @@ type BookState struct {
 	Offset     float64   `json:"offset"`
 	Zoom       float64   `json:"zoom"`
 	Crop       bool      `json:"crop"`
+	Reflow     bool      `json:"reflow,omitempty"`    // reading in reflow mode
+	ReflowAt   int       `json:"reflowAt,omitempty"`  // first visible reflow block
+	ReflowOff  int       `json:"reflowOff,omitempty"` // pixels scrolled into it
 	PageCount  int       `json:"pageCount"`
 	Title      string    `json:"title"`
 	LastOpened time.Time `json:"lastOpened"`
@@ -28,6 +31,11 @@ type Prefs struct {
 	TOCOpen bool `json:"tocOpen"`
 	// SpeechRate is the read-aloud speed (1.0 = normal; 0 = not set).
 	SpeechRate float64 `json:"speechRate,omitempty"`
+	// Reflow mode text settings (0 = default).
+	ReflowSize  float64 `json:"reflowSize,omitempty"`  // font size in sp
+	ReflowLine  float64 `json:"reflowLine,omitempty"`  // line height multiplier
+	ReflowWidth float64 `json:"reflowWidth,omitempty"` // column width in dp
+	ReflowSans  bool    `json:"reflowSans,omitempty"`
 }
 
 // RecentEntry is a book state paired with its on-disk path.

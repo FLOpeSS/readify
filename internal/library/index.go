@@ -88,6 +88,10 @@ func (db *DB) IndexBook(ctx context.Context, id int64, src TextSource, progress 
 	return err
 }
 
+// ResetIndex marks a book as not indexed and drops its text, so the
+// background indexer indexes it again (also after a restart).
+func (db *DB) ResetIndex(id int64) error { return db.resetText(id) }
+
 // resetText sets indexed_at to zero and deletes the book's full-text rows in
 // one short transaction.
 func (db *DB) resetText(id int64) error {
