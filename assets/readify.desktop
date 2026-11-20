@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=readify
+GenericName=PDF Reader
+Comment=Read, search and annotate your PDF books
+Exec=readify %f
+Icon=readify
+Terminal=false
+Categories=Office;Viewer;Literature;
+MimeType=application/pdf;
+Keywords=pdf;book;reader;ebook;

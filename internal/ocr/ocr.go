@@ -43,8 +43,33 @@ func Dir() string {
 // CopyPath is where the searchable copy of a given file version goes. A
 // changed file (size or modification time) gets a new copy.
 func CopyPath(src string, size int64, mod time.Time) string {
+	v := sha1.Sum(fmt.Appendf(nil, "%d\x00%d", size, mod.UnixNano()))
+	return filepath.Join(Dir(), fileKey(src)+"-"+hex.EncodeToString(v[:8])+".pdf")
+}
+
+// fileKey identifies the original file; every version of it shares it.
+func fileKey(src string) string {
+	h := sha1.Sum([]byte(src))
+	return hex.EncodeToString(h[:10])
+}
+
+// legacyCopyPath is how copies were named before versions shared a key.
+func legacyCopyPath(src string, size int64, mod time.Time) string {
 	h := sha1.Sum(fmt.Appendf(nil, "%s\x00%d\x00%d", src, size, mod.UnixNano()))
 	return filepath.Join(Dir(), hex.EncodeToString(h[:])+".pdf")
+}
+
+// PruneOld removes searchable copies of older versions of src, keeping
+// keep (the current copy). It returns how many files it removed.
+func PruneOld(src, keep string) int {
+	old, _ := filepath.Glob(filepath.Join(Dir(), fileKey(src)+"-*.pdf"))
+	n := 0
+	for _, p := range old {
+		if p != keep && os.Remove(p) == nil {
+			n++
+		}
+	}
+	return n
 }
 
 // CopyFor returns the searchable copy of src if one exists.
@@ -53,11 +78,12 @@ func CopyFor(src string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	p := CopyPath(src, st.Size(), st.ModTime())
-	if _, err := os.Stat(p); err != nil {
-		return "", false
+	for _, p := range []string{CopyPath(src, st.Size(), st.ModTime()), legacyCopyPath(src, st.Size(), st.ModTime())} {
+		if _, err := os.Stat(p); err == nil {
+			return p, true
+		}
 	}
-	return p, true
+	return "", false
 }
 
 // Languages returns the Tesseract language packs to use, best first:

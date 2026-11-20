@@ -131,3 +131,35 @@ func TestRunCancel(t *testing.T) {
 		t.Errorf("processes still running for the cancelled scan: %s", b)
 	}
 }
+
+func TestPruneOld(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	os.MkdirAll(Dir(), 0o755)
+	v1 := CopyPath("/b/x.pdf", 10, time.Unix(100, 0))
+	v2 := CopyPath("/b/x.pdf", 20, time.Unix(200, 0))
+	other := CopyPath("/b/y.pdf", 10, time.Unix(100, 0))
+	for _, p := range []string{v1, v2, other} {
+		os.WriteFile(p, []byte("%PDF"), 0o644)
+	}
+	if n := PruneOld("/b/x.pdf", v2); n != 1 {
+		t.Fatalf("removed %d files, want 1", n)
+	}
+	for p, want := range map[string]bool{v1: false, v2: true, other: true} {
+		if _, err := os.Stat(p); (err == nil) != want {
+			t.Errorf("%s exists=%v, want %v", filepath.Base(p), err == nil, want)
+		}
+	}
+}
+
+func TestCopyForFindsLegacyName(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	os.MkdirAll(Dir(), 0o755)
+	src := filepath.Join(t.TempDir(), "book.pdf")
+	os.WriteFile(src, []byte("%PDF"), 0o644)
+	st, _ := os.Stat(src)
+	old := legacyCopyPath(src, st.Size(), st.ModTime())
+	os.WriteFile(old, []byte("%PDF"), 0o644)
+	if p, ok := CopyFor(src); !ok || p != old {
+		t.Fatalf("CopyFor = %q %v, want the copy made before the rename", p, ok)
+	}
+}

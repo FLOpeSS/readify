@@ -20,6 +20,13 @@ make run FILE=~/Books/book.pdf    # or just ./bin/readify to open your library
 make test
 ```
 
+Install it as the `readify` command (per user, no sudo: `~/.local/bin/readify`, its PDFium copy in `~/.local/lib/readify`, and an app-menu entry that can open PDFs):
+
+```
+make install      # then: readify   or   readify book.pdf
+make uninstall    # removes the program; your library and notes stay
+```
+
 ## Features
 
 **Design**

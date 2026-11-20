@@ -104,7 +104,11 @@ func (a *App) startOCR() {
 	dst := ocr.CopyPath(job.path, st.Size(), st.ModTime())
 	inv := a.invalidate
 	go func() {
-		job.done <- ocr.Run(ctx, job.path, dst, langs)
+		err := ocr.Run(ctx, job.path, dst, langs)
+		if err == nil {
+			ocr.PruneOld(job.path, dst) // copies of older versions of this file
+		}
+		job.done <- err
 		inv()
 	}()
 	inv() // start the elapsed-time ticker

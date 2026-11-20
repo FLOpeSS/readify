@@ -189,3 +189,19 @@ func TestOutlineFixture(t *testing.T) {
 		t.Fatalf("Outline = %+v, want nil", got)
 	}
 }
+
+func TestOutlineDropsDotLeaders(t *testing.T) {
+	h := func(text string, page int) Block {
+		return Block{Kind: Heading, Text: text, Spans: []Span{{Page: page, Start: 0, End: 1}}}
+	}
+	got := Outline([]Block{
+		h("1. Óbito do Autor", 3),
+		h("Não desci ,e acrescentei um versículo ao Evangelho: — Virgília.......", 4),
+		h("Prefácio …… 7", 5),
+		h("Não desci ,e acrescentei um versículo ao Evangelho:", 5),
+		h("2. O Emplasto", 6),
+	})
+	if len(got) != 2 || got[0].Title != "1. Óbito do Autor" || got[1].Title != "2. O Emplasto" {
+		t.Fatalf("got %+v", got)
+	}
+}

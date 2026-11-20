@@ -31,7 +31,9 @@ func Outline(blocks []Block) []Chapter {
 		if title == "" || !hasLetter(title) {
 			continue
 		}
-		if utf8.RuneCountInString(title) > 120 {
+		// A line ending in ":" introduces something (a quote, a list); it
+		// is not a chapter title.
+		if utf8.RuneCountInString(title) > 120 || hasLeaders(title) || strings.HasSuffix(title, ":") {
 			continue
 		}
 
@@ -68,6 +70,26 @@ func Outline(blocks []Block) []Chapter {
 		chapters[i].Depth = headingDepth(chapters[i].Title)
 	}
 	return chapters
+}
+
+// hasLeaders reports dot leaders ("Title ....... 12", "quote......."):
+// such lines are printed contents entries or pull-quotes, not headings.
+func hasLeaders(s string) bool {
+	run := 0
+	for _, r := range s {
+		switch r {
+		case '.':
+			run++
+		case '…':
+			run += 3
+		default:
+			run = 0
+		}
+		if run >= 4 {
+			return true
+		}
+	}
+	return false
 }
 
 func cleanTitle(s string) string {

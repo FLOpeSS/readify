@@ -124,7 +124,7 @@ func (a *App) bookLang() string {
 // invalidate asks for a new frame (safe without a window, as in tests).
 func (a *App) invalidate() {
 	if a.w != nil {
-		a.invalidate()
+		a.w.Invalidate()
 	}
 }
 
