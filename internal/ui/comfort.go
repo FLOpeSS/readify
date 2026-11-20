@@ -38,7 +38,7 @@ type comfortUI struct {
 	// link previews
 	previewMu  sync.Mutex
 	previews   map[previewKey]*previewImg
-	previewTag struct{}
+	previewTag tag
 	previewWG  sync.WaitGroup // preview renders in flight (they use the document)
 	hoverSeen  pdf.Link       // link the preview timer is running for
 	hoverAt    time.Time      // when the pointer arrived on it
@@ -53,7 +53,7 @@ type comfortUI struct {
 	active                                                        bool       // controls bar visible
 	follow                                                        bool       // scroll to keep the sentence visible
 	btnPrev, btnPlay, btnNext, btnSlower, btnFaster, btnCloseNarr widget.Clickable
-	barTag                                                        struct{}
+	barTag                                                        tag
 
 	// dictionary
 	btnDefine  widget.Clickable
@@ -65,7 +65,7 @@ type comfortUI struct {
 	defErr     string
 	defCh      chan defResult
 	defList    widget.List
-	defTag     struct{}
+	defTag     tag
 	defCancel  context.CancelFunc
 }
 

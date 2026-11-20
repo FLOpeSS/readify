@@ -110,7 +110,7 @@ func (c *coverCache) retryMissing() {
 
 type card struct {
 	click widget.Clickable
-	menu  struct{} // tag for right-click
+	menu  tag // tag for right-click
 }
 
 type collRow struct {
@@ -178,8 +178,8 @@ type libraryView struct {
 	menuBook  int64
 	menuAt    image.Point
 	menuRows  []*menuRow
-	menuScrim struct{}
-	tracker   struct{}    // pass-through pointer tracker
+	menuScrim tag
+	tracker   tag         // pass-through pointer tracker
 	pointerAt image.Point // last pointer position in window coordinates
 
 	dirCh chan string

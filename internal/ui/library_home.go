@@ -55,7 +55,7 @@ type homeUI struct {
 	btnReading, btnHighlights, btnResume, btnAdd, mOpenPDF, mAddFolder widget.Clickable
 	themeClicks                                                        [3]widget.Clickable
 	addMenu                                                            bool
-	addScrim, addTag                                                   struct{}
+	addScrim, addTag                                                   tag
 }
 
 type hlRow struct {

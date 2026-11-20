@@ -47,14 +47,14 @@ type chromeUI struct {
 	pointerY  int
 	alpha     float32 // current opacity of the bars (animated)
 	lastFrame time.Time
-	tracker   struct{}
+	tracker   tag
 
 	panel    int
 	help     bool
-	scrimTag struct{}
-	panelTag struct{}
-	helpTag  struct{}
-	trackTag struct{}
+	scrimTag tag
+	panelTag tag
+	helpTag  tag
+	trackTag tag
 	trackW   int
 
 	btnLibrary, btnContents, btnSearch, btnText, btnListen, btnBookmark, btnMore, btnHistory widget.Clickable

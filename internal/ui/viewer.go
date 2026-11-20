@@ -56,7 +56,7 @@ type Viewer struct {
 	dragLast   f32.Point
 	barDrag    bool
 	barGrabOff float64
-	bar        struct{} // tag for scrollbar events
+	bar        tag // tag for scrollbar events
 
 	pendingZoom *zoomReq
 

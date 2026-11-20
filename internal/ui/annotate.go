@@ -73,13 +73,13 @@ type annotUI struct {
 
 	swatches                 [5]widget.Clickable
 	btnNote, btnCopy, btnDel widget.Clickable
-	popupTag                 struct{}
+	popupTag                 tag
 
 	// note editor
 	noteFor            int64
 	noteEd             widget.Editor
 	btnSave, btnCancel widget.Clickable
-	noteTag            struct{}
+	noteTag            tag
 
 	// notes tab
 	rows      []*annotRow

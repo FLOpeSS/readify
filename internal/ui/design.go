@@ -25,6 +25,12 @@ import (
 // uiFace is the interface font: Inter when installed, else Noto Sans.
 const uiFace font.Typeface = "Inter, Noto Sans, Cantarell, sans-serif"
 
+// tag identifies an event handler (Gio tells handlers apart by address).
+// It must not be an empty struct: Go may give empty fields that sit next
+// to each other the same address, which made unrelated handlers share
+// clicks (a click outside a panel was taken by the progress bar).
+type tag struct{ _ byte }
+
 // palette holds the colors of one theme. The old names (bar, barFg, …)
 // are kept; they read as "chrome", "text", "secondary text".
 type palette struct {

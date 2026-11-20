@@ -43,7 +43,7 @@ type ocrUI struct {
 	btnOCR    widget.Clickable
 	btnHint   widget.Clickable
 	btnStop   widget.Clickable
-	bannerTag struct{}
+	bannerTag tag
 }
 
 type scanCheck struct {
