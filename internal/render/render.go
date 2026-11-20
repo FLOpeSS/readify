@@ -258,30 +258,50 @@ func (r *Renderer) evictLocked() {
 // AnalyzeMargins samples pages at low resolution and returns crop regions
 // for even and odd page indexes (books mirror their margins). It is slow-ish
 // (tens of renders) and meant to run in a goroutine.
+//
+// The crop must never cut text: it is the union of the ink of every page
+// (up to 800 pages, evenly spread), so only margins that are empty on all
+// pages go. Full-page images (covers, plates) are left out of the union,
+// otherwise one of them would cancel cropping for the whole book; they
+// are trimmed a little like every other page.
 func AnalyzeMargins(doc *pdf.Document) [2]pdf.Crop {
 	n := doc.PageCount()
-	start := 0
-	if n > 12 {
-		start = 2 // skip cover pages
-	}
-	const samplesPerSide = 20
-	var boxes [2][]imgproc.NormRect
-	step := max(1, (n-start)/(samplesPerSide*2))
-	for i := start; i < n; i += step {
+	step := max(1, n/800)
+	var union [2]imgproc.NormRect
+	var seen [2]bool
+	for i := 0; i < n; i += step {
 		img, err := doc.Render(i, 36, pdf.Crop{})
 		if err != nil {
 			continue
 		}
-		boxes[i%2] = append(boxes[i%2], imgproc.ContentBounds(img, 40))
+		b := imgproc.ContentBounds(img, 40)
+		if b.Empty() || b.Dx()*b.Dy() > 0.85 {
+			continue // blank page or full-page image
+		}
+		s := i % 2
+		if !seen[s] {
+			union[s], seen[s] = b, true
+			continue
+		}
+		u := union[s]
+		union[s] = imgproc.NormRect{X0: min(u.X0, b.X0), Y0: min(u.Y0, b.Y0), X1: max(u.X1, b.X1), Y1: max(u.Y1, b.Y1)}
 	}
 	var out [2]pdf.Crop
-	for side := range out {
-		b := boxes[side]
-		if len(b) == 0 { // single-page docs: use the other side's samples
-			b = boxes[1-side]
+	for s := range out {
+		u, ok := union[s], seen[s]
+		if !ok { // e.g. a one-page document: use the other side
+			u, ok = union[1-s], seen[1-s]
 		}
-		c := imgproc.CropRegion(b, 0.02)
-		out[side] = pdf.Crop{X0: c.X0, Y0: c.Y0, X1: c.X1, Y1: c.Y1}
+		if !ok {
+			out[s] = pdf.Crop{X0: 0, Y0: 0, X1: 1, Y1: 1}
+			continue
+		}
+		const pad = 0.015
+		c := pdf.Crop{X0: max(0, u.X0-pad), Y0: max(0, u.Y0-pad), X1: min(1, u.X1+pad), Y1: min(1, u.Y1+pad)}
+		if (c.X1-c.X0)*(c.Y1-c.Y0) < 0.25 { // implausible: don't crop
+			c = pdf.Crop{X0: 0, Y0: 0, X1: 1, Y1: 1}
+		}
+		out[s] = c
 	}
 	return out
 }

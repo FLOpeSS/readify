@@ -172,3 +172,28 @@ func TestDefineTwiceQuickly(t *testing.T) {
 		}
 	}
 }
+
+// TestJumpLandsBelowTopBar: a page jump puts the page's top edge below the
+// top bar drawn over the pages, also when requested before the first
+// layout (opening a book at a search result).
+func TestJumpLandsBelowTopBar(t *testing.T) {
+	h := openViewer(t, 20)
+	h.v.PadTop, h.v.PadBottom = 48, 38
+	h.v.GoToPage(12) // before any layout: sizes unknown
+	h.frame()
+	if top := h.v.pageRect(12).Min.Y; top < 48 {
+		t.Errorf("page 13 starts at y=%d, under the 48px top bar", top)
+	}
+	h.v.GoToPage(5)
+	h.frame()
+	if top := h.v.pageRect(5).Min.Y; top < 48 || top > 48+20 {
+		t.Errorf("page 6 starts at y=%d, want just below the top bar", top)
+	}
+	// Space moves by the uncovered height only: the line that was at the
+	// bottom edge of the visible area stays on screen.
+	before := h.v.scrollY()
+	h.v.PageStep(1)
+	if step := h.v.scrollY() - before; step > float64(1000-48-38) {
+		t.Errorf("page step %.0f px is more than the visible height", step)
+	}
+}

@@ -116,7 +116,7 @@ func (v *Viewer) goToY(page int, y float64) {
 		c = pdf.Crop{X0: 0, Y0: 0, X1: 1, Y1: 1}
 	}
 	frac := (y - c.Y0) / (c.Y1 - c.Y0)
-	v.SetPosition(page, frac-0.03)
+	v.SetPosition(page, frac-0.03-float64(v.PadTop)/max(1, v.heights[page]))
 }
 
 // Back returns to where the last jump started.
@@ -180,11 +180,12 @@ func (v *Viewer) ShowRange(page, start, end int) {
 		return
 	}
 	vr := v.normToView(page, box, v.r.Style())
-	margin := v.viewSize.Y / 8
-	if vr.Min.Y >= margin && vr.Max.Y <= v.viewSize.Y-margin {
+	top, bottom := v.visibleBand()
+	margin := (bottom - top) / 8
+	if vr.Min.Y >= top+margin && vr.Max.Y <= bottom-margin {
 		return
 	}
-	v.ScrollBy(0, float64(vr.Min.Y-v.viewSize.Y/3))
+	v.ScrollBy(0, float64(vr.Min.Y-(top+(bottom-top)/3)))
 }
 
 // ---------------------------------------------------------------- ruler
@@ -232,8 +233,9 @@ func (v *Viewer) MoveRuler(n int) {
 	v.rulerPage, v.rulerLine = page, line
 	if lines := v.rulerLines(page); line >= 0 && line < len(lines) {
 		vr := v.normToView(page, lines[line], v.r.Style())
-		if vr.Min.Y < v.viewSize.Y/6 || vr.Max.Y > v.viewSize.Y*5/6 {
-			v.ScrollBy(0, float64(vr.Min.Y-v.viewSize.Y/3))
+		top, bottom := v.visibleBand()
+		if vr.Min.Y < top+(bottom-top)/6 || vr.Max.Y > bottom-(bottom-top)/6 {
+			v.ScrollBy(0, float64(vr.Min.Y-(top+(bottom-top)/3)))
 		}
 	}
 }

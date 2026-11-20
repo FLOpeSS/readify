@@ -63,8 +63,11 @@ type Viewer struct {
 	// PadTop/PadBottom (px) keep the first and last page clear of the
 	// reader's top and bottom bars, which are drawn over the pages.
 	PadTop, PadBottom int
-	panning           bool // the current drag pans (otherwise it selects text)
-	primary           bool // the current press is the primary (left) button
+
+	pendingPage int
+	hasPending  bool
+	panning     bool // the current drag pans (otherwise it selects text)
+	primary     bool // the current press is the primary (left) button
 
 	textSel
 	extras
@@ -90,16 +93,34 @@ func (v *Viewer) SetPosition(page int, frac float64) {
 	v.moved = true
 }
 
-// GoToPage scrolls so page i starts at the top of the window.
-func (v *Viewer) GoToPage(i int) { v.SetPosition(i, -v.gapFrac(i)) }
+// GoToPage scrolls so page i starts just below the top bar. Before the
+// first layout the page sizes are unknown, so the jump is applied then.
+func (v *Viewer) GoToPage(i int) {
+	if len(v.heights) == 0 {
+		v.pendingPage = i
+		v.hasPending = true
+		v.SetPosition(i, 0)
+		return
+	}
+	v.SetPosition(i, -v.gapFrac(i))
+}
 
-// gapFrac is the gap above a page expressed as a fraction of its height,
-// so jumping to a page leaves a small margin above it.
+// gapFrac is the space kept above a page when jumping to it (a small gap
+// plus the top bar drawn over the pages), as a fraction of its height.
 func (v *Viewer) gapFrac(i int) float64 {
 	if len(v.heights) <= i || v.heights[i] == 0 {
 		return 0
 	}
-	return v.gap / 2 / v.heights[i]
+	return (v.gap/2 + float64(v.PadTop)) / v.heights[i]
+}
+
+// visibleBand is the part of the window not covered by the bars.
+func (v *Viewer) visibleBand() (top, bottom int) {
+	top, bottom = v.PadTop, v.viewSize.Y-v.PadBottom
+	if bottom-top < v.viewSize.Y/3 { // tiny window: ignore the bars
+		return 0, v.viewSize.Y
+	}
+	return top, bottom
 }
 
 // TakeMoved reports whether the position changed since the last call.
@@ -111,7 +132,8 @@ func (v *Viewer) CurrentPage() int {
 	if len(v.tops) == 0 {
 		return v.anchorPage
 	}
-	return v.pageAt(v.scrollY() + float64(v.viewSize.Y)/3)
+	top, bottom := v.visibleBand()
+	return v.pageAt(v.scrollY() + float64(top+(bottom-top)/3))
 }
 
 // ZoomBy multiplies the zoom, keeping the window center fixed.
@@ -137,7 +159,11 @@ func (v *Viewer) ScrollBy(dx, dy float64) {
 }
 
 // PageStep scrolls one window height (minus a little overlap).
-func (v *Viewer) PageStep(dir float64) { v.ScrollBy(0, dir*float64(v.viewSize.Y)*0.9) }
+// It moves by the part not covered by the bars, so no line is skipped.
+func (v *Viewer) PageStep(dir float64) {
+	top, bottom := v.visibleBand()
+	v.ScrollBy(0, dir*float64(bottom-top)*0.9)
+}
 
 func (v *Viewer) effSize(i int, st render.Style) pdf.Size {
 	s := v.doc.PageSize(i)
@@ -354,6 +380,10 @@ func (v *Viewer) Layout(gtx layout.Context, bg, paper, accent color.NRGBA) layou
 	v.viewSize = gtx.Constraints.Max
 	st := v.r.Style()
 	v.computeLayout(gtx, st)
+	if v.hasPending { // a page jump requested before sizes were known
+		v.hasPending = false
+		v.SetPosition(v.pendingPage, -v.gapFrac(v.pendingPage))
+	}
 	v.handleInput(gtx, st)
 	if z := v.pendingZoom; z != nil {
 		v.pendingZoom = nil
