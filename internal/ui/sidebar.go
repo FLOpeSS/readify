@@ -115,16 +115,15 @@ func (a *App) layoutBookSearch(gtx layout.Context, pal palette) layout.Dimension
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: 12, Right: 12, Top: 4, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				m := op.Record(gtx.Ops)
-				dims := layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					e := material.Editor(a.th, &b.searchEd, "Search this book…")
-					e.HintColor = pal.barMuted
-					return e.Layout(gtx)
+				return inputBox(gtx, pal, gtx.Focused(&b.searchEd), 8, func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						e := material.Editor(a.th, &b.searchEd, "Search this book…")
+						e.HintColor = pal.barMuted
+						e.Color = pal.barFg
+						return e.Layout(gtx)
+					})
 				})
-				call := m.Stop()
-				paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(6)).Op(gtx.Ops))
-				call.Add(gtx.Ops)
-				return dims
 			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {

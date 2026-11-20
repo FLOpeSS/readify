@@ -236,7 +236,13 @@ func (a *App) layoutOCRBanner(gtx layout.Context, pal palette) {
 			msg = "This book is a scan, so its text can't be searched, selected or read aloud."
 			buttons = append(buttons, layout.Rigid(a.flatButton(&u.btnOCR, "Make searchable", true, pal)))
 		}
-		children := []layout.FlexChild{layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+		children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			s := gtx.Dp(20)
+			gtx.Constraints = layout.Exact(image.Pt(s, s))
+			d := icScan.Layout(gtx, pal.accent)
+			d.Size.X += gtx.Dp(10)
+			return d
+		}), layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			l := material.Body2(a.th, msg)
 			l.Color = pal.barFg
 			return l.Layout(gtx)
@@ -246,9 +252,10 @@ func (a *App) layoutOCRBanner(gtx layout.Context, pal palette) {
 	call := m.Stop()
 	at := image.Pt((gtx.Constraints.Max.X-dims.Size.X)/2, gtx.Dp(topBarH+12))
 	defer op.Offset(at).Push(gtx.Ops).Pop()
-	r := gtx.Dp(10)
-	paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, pal.accent, clip.Rect(image.Rect(0, r, gtx.Dp(3), dims.Size.Y-r)).Op())
+	r := gtx.Dp(12)
+	elevate(gtx, pal, image.Rectangle{Max: dims.Size}, r, elevCard)
+	paint.FillShape(gtx.Ops, pal.line, clip.UniformRRect(image.Rectangle{Max: dims.Size}.Inset(-1), r+1).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, pal.surface, clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))
 	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &u.bannerTag)
 	area.Pop()

@@ -454,7 +454,7 @@ func (a *App) layoutAnnotOverlays(gtx layout.Context, pal palette) {
 
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	r := gtx.Dp(10)
-	paint.FillShape(gtx.Ops, color.NRGBA{A: 70}, clip.UniformRRect(image.Rectangle{Min: image.Pt(0, 3), Max: dims.Size.Add(image.Pt(0, 3))}, r).Op(gtx.Ops))
+	elevate(gtx, pal, image.Rectangle{Max: dims.Size}, r, elevPopover)
 	paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))
 	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &u.popupTag) // keep clicks on the popup off the page
@@ -559,7 +559,7 @@ func (a *App) layoutNoteEditor(gtx layout.Context, pal palette) {
 			)
 		})
 		call := m.Stop()
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 80}, clip.UniformRRect(image.Rectangle{Min: image.Pt(0, 4), Max: dims.Size.Add(image.Pt(0, 4))}, gtx.Dp(12)).Op(gtx.Ops))
+		elevate(gtx, pal, image.Rectangle{Max: dims.Size}, gtx.Dp(12), elevPopover)
 		paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(12)).Op(gtx.Ops))
 		call.Add(gtx.Ops)
 		return dims
@@ -652,11 +652,14 @@ func (a *App) layoutNoteRow(gtx layout.Context, r *annotRow, pal palette) layout
 			if r.click.Hovered() {
 				paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(6)).Op(gtx.Ops))
 			}
-			bar := pal.accent
+			dot := pal.accent
 			if an.Kind == library.AnnotHighlight {
-				bar = swatch(an.Color)
+				dot = swatch(an.Color)
 			}
-			paint.FillShape(gtx.Ops, bar, clip.Rect(image.Rect(gtx.Dp(4), gtx.Dp(8), gtx.Dp(7), dims.Size.Y-gtx.Dp(8))).Op())
+			d := gtx.Dp(7)
+			o := op.Offset(image.Pt(gtx.Dp(3), gtx.Dp(12))).Push(gtx.Ops)
+			paint.FillShape(gtx.Ops, dot, clip.Ellipse(image.Rect(0, 0, d, d)).Op(gtx.Ops))
+			o.Pop()
 			call.Add(gtx.Ops)
 			return dims
 		})

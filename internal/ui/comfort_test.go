@@ -104,10 +104,15 @@ func TestRulerAndHistory(t *testing.T) {
 	}
 	h.frame() // draws the ruler without panicking
 
+	// Jumps past the end (a broken link) must not crash.
+	h.v.JumpTo(h.v.doc.PageCount()+5, 0.5)
+	h.v.Back()
+
 	// Back / forward
+	far := min(40, h.v.doc.PageCount()-1)
 	h.v.SetPosition(3, 0.2)
-	h.v.JumpTo(40, 0.5)
-	if p, _ := h.v.Position(); p != 40 {
+	h.v.JumpTo(far, 0.5)
+	if p, _ := h.v.Position(); p != far {
 		t.Fatalf("jump went to page %d", p+1)
 	}
 	if !h.v.Back() {
@@ -119,7 +124,7 @@ func TestRulerAndHistory(t *testing.T) {
 	if !h.v.Forward() {
 		t.Fatal("Forward failed")
 	}
-	if p, _ := h.v.Position(); p != 40 {
+	if p, _ := h.v.Position(); p != far {
 		t.Errorf("Forward went to page %d", p+1)
 	}
 }

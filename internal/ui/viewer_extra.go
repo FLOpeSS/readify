@@ -106,8 +106,9 @@ func (v *Viewer) JumpTo(page int, y float64) {
 
 // goToY shows height y of a page near the top of the window.
 func (v *Viewer) goToY(page int, y float64) {
-	if y < 0 {
-		v.GoToPage(page)
+	page = clampInt(page, 0, v.doc.PageCount()-1)
+	if y < 0 || page >= len(v.heights) {
+		v.GoToPage(page) // also covers jumps before the first layout
 		return
 	}
 	// y is in full-page coordinates; convert to the displayed (cropped) page.

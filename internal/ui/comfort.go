@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"image"
-	"image/color"
 	"net/url"
 	"os/exec"
 	"strconv"
@@ -260,7 +259,7 @@ func (a *App) layoutLinkPreview(gtx layout.Context, pal palette) {
 	pos.X = clampInt(pos.X, 8, gtx.Constraints.Max.X-dims.Size.X-8)
 	pos.Y = clampInt(pos.Y, 8, gtx.Constraints.Max.Y-dims.Size.Y-8)
 	defer op.Offset(pos).Push(gtx.Ops).Pop()
-	paint.FillShape(gtx.Ops, color.NRGBA{A: 80}, clip.UniformRRect(image.Rectangle{Min: image.Pt(0, 3), Max: dims.Size.Add(image.Pt(0, 3))}, gtx.Dp(8)).Op(gtx.Ops))
+	elevate(gtx, pal, image.Rectangle{Max: dims.Size}, gtx.Dp(8), elevPopover)
 	paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
 	// The preview is informational: let pointer events pass through it.
 	pass := pointer.PassOp{}.Push(gtx.Ops)
@@ -707,7 +706,7 @@ func (a *App) layoutReadingBar(gtx layout.Context, pal palette) {
 	at := image.Pt((gtx.Constraints.Max.X-dims.Size.X)/2, gtx.Constraints.Max.Y-dims.Size.Y-gtx.Dp(bottomBarH+16))
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	r := gtx.Dp(12)
-	paint.FillShape(gtx.Ops, color.NRGBA{A: 80}, clip.UniformRRect(image.Rectangle{Min: image.Pt(0, 3), Max: dims.Size.Add(image.Pt(0, 3))}, r).Op(gtx.Ops))
+	elevate(gtx, pal, image.Rectangle{Max: dims.Size}, r, elevPopover)
 	paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))
 	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &c.barTag)
@@ -864,7 +863,7 @@ func (a *App) layoutDefinition(gtx layout.Context, pal palette) {
 	at.Y = clampInt(at.Y, 8, gtx.Constraints.Max.Y-dims.Size.Y-8)
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	r := gtx.Dp(10)
-	paint.FillShape(gtx.Ops, color.NRGBA{A: 80}, clip.UniformRRect(image.Rectangle{Min: image.Pt(0, 3), Max: dims.Size.Add(image.Pt(0, 3))}, r).Op(gtx.Ops))
+	elevate(gtx, pal, image.Rectangle{Max: dims.Size}, r, elevPopover)
 	paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))
 	card := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &c.defList) // clicks on the card don't close it

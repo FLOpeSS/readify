@@ -457,7 +457,7 @@ func (a *App) layoutPanels(gtx layout.Context, pal palette) {
 	pg := gtx
 	pg.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, gtx.Constraints.Max.Y-gtx.Dp(topBarH+bottomBarH))}
 	m := op.Record(gtx.Ops)
-	dims := surfaceCard(pg, pal, 14, true, func(gtx layout.Context) layout.Dimensions {
+	dims := surfaceCard(pg, pal, 14, elevPopover, func(gtx layout.Context) layout.Dimensions {
 		pad := unit.Dp(14)
 		if c.panel == panelMore {
 			pad = 6
@@ -692,7 +692,7 @@ func (a *App) layoutHelp(gtx layout.Context, pal palette) {
 	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X-gtx.Dp(32), gtx.Dp(640))
 		gtx.Constraints.Min = image.Point{}
-		return surfaceCard(gtx, pal, 16, true, func(gtx layout.Context) layout.Dimensions {
+		return surfaceCard(gtx, pal, 16, elevPopover, func(gtx layout.Context) layout.Dimensions {
 			return layout.UniformInset(22).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				var cols []layout.FlexChild
 				for gi, g := range shortcutGroups {

@@ -251,7 +251,7 @@ func (v *libraryView) layoutSidebar(gtx layout.Context, pal palette) layout.Dime
 	if v.addingColl {
 		items = append(items, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: 14, Right: 12, Top: 4, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return surfaceCard(gtx, pal, 8, false, func(gtx layout.Context) layout.Dimensions {
+				return inputBox(gtx, pal, gtx.Focused(&v.newCollEd), 8, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					return layout.UniformInset(7).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						e := material.Editor(a.th, &v.newCollEd, "Name, then Enter")
@@ -434,7 +434,7 @@ func (v *libraryView) layoutTopBar(gtx layout.Context, pal palette) layout.Dimen
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(560))
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				return surfaceCard(gtx, pal, 10, false, func(gtx layout.Context) layout.Dimensions {
+				return inputBox(gtx, pal, gtx.Focused(&v.searchEd), 10, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					return layout.Inset{Top: 8, Bottom: 8, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -504,7 +504,7 @@ func (v *libraryView) layoutAddMenu(gtx layout.Context, pal palette) {
 	mg := gtx
 	mg.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, gtx.Constraints.Max.Y)}
 	m := op.Record(gtx.Ops)
-	dims := surfaceCard(mg, pal, 12, true, func(gtx layout.Context) layout.Dimensions {
+	dims := surfaceCard(mg, pal, 12, elevPopover, func(gtx layout.Context) layout.Dimensions {
 		return layout.UniformInset(6).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(a.menuItem(&v.mOpenPDF, icOpen, "Open a PDF…", "Ctrl+O", pal)),
@@ -627,7 +627,7 @@ func (v *libraryView) layoutHero(gtx layout.Context, pal palette) layout.Dimensi
 	meta := fmt.Sprintf("Page %d of %d · about %s left", st.Page+1, st.PageCount, left)
 	return layout.Inset{Left: 24, Right: 24, Top: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return surfaceCard(gtx, pal, 14, false, func(gtx layout.Context) layout.Dimensions {
+		return surfaceCard(gtx, pal, 14, elevCard, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.UniformInset(16).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -780,9 +780,9 @@ func (v *libraryView) layoutHighlights(gtx layout.Context, pal palette) layout.D
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return r.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				pointer.CursorPointer.Add(gtx.Ops)
-				return surfaceCard(gtx, pal, 10, r.click.Hovered(), func(gtx layout.Context) layout.Dimensions {
+				return surfaceCard(gtx, pal, 10, elevFlat, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					d := layout.Inset{Top: 12, Bottom: 12, Left: 18, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					d := layout.Inset{Top: 14, Bottom: 14, Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								l := material.Body1(a.th, r.ann.Text)
@@ -801,15 +801,24 @@ func (v *libraryView) layoutHighlights(gtx layout.Context, pal palette) layout.D
 								return layout.Inset{Top: 6}.Layout(gtx, l.Layout)
 							}),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								l := material.Caption(a.th, fmt.Sprintf("%s · page %d", r.title, r.ann.Page+1))
-								l.Color = pal.barMuted
-								l.MaxLines = 1
-								return layout.Inset{Top: 8}.Layout(gtx, l.Layout)
+								return layout.Inset{Top: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+									return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+										layout.Rigid(func(gtx layout.Context) layout.Dimensions { return colorDot(gtx, swatch(r.ann.Color), 8) }),
+										layout.Rigid(layout.Spacer{Width: 8}.Layout),
+										layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+											l := material.Caption(a.th, fmt.Sprintf("%s · page %d", r.title, r.ann.Page+1))
+											l.Color = pal.barMuted
+											l.MaxLines = 1
+											return l.Layout(gtx)
+										}),
+									)
+								})
 							}),
 						)
 					})
-					bar := image.Rect(gtx.Dp(6), gtx.Dp(12), gtx.Dp(9), d.Size.Y-gtx.Dp(12))
-					paint.FillShape(gtx.Ops, swatch(r.ann.Color), clip.UniformRRect(bar, gtx.Dp(1)).Op(gtx.Ops))
+					if r.click.Hovered() {
+						paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: d.Size}, gtx.Dp(10)).Op(gtx.Ops))
+					}
 					return d
 				})
 			})

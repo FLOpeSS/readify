@@ -499,12 +499,15 @@ func (v *libraryView) handleCardMenu(gtx layout.Context, id int64, c *card) {
 
 func (v *libraryView) layoutCover(gtx layout.Context, pal palette, b library.Book, size image.Point, hovered bool) layout.Dimensions {
 	r := gtx.Dp(4)
-	sh := gtx.Dp(3)
-	if hovered {
-		sh = gtx.Dp(6)
-	}
-	paint.FillShape(gtx.Ops, color.NRGBA{A: 50}, clip.UniformRRect(image.Rectangle{Min: image.Pt(sh/2, sh), Max: size.Add(image.Pt(sh/2, sh))}, r).Op(gtx.Ops))
-
+	elevate(gtx, pal, image.Rectangle{Max: size}, r, elevCard)
+	// A faint inside edge keeps light covers from melting into the page.
+	defer func() {
+		edge := color.NRGBA{A: 26}
+		if pal.bg.R < 0x40 {
+			edge = color.NRGBA{255, 255, 255, 26}
+		}
+		paint.FillShape(gtx.Ops, edge, clip.Stroke{Path: clip.UniformRRect(image.Rectangle{Max: size}, r).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+	}()
 	defer clip.UniformRRect(image.Rectangle{Max: size}, r).Push(gtx.Ops).Pop()
 	e, ok := v.covers.get(covers.Path(b.Path, b.Size, b.ModTime))
 	if !ok {
@@ -756,7 +759,7 @@ func (v *libraryView) layoutMenu(gtx layout.Context, pal palette) {
 	at.X = min(at.X, gtx.Constraints.Max.X-dims.Size.X-8)
 	at.Y = min(at.Y, gtx.Constraints.Max.Y-dims.Size.Y-8)
 	defer op.Offset(at).Push(gtx.Ops).Pop()
-	paint.FillShape(gtx.Ops, color.NRGBA{A: 60}, clip.UniformRRect(image.Rectangle{Min: image.Pt(0, 3), Max: dims.Size.Add(image.Pt(0, 3))}, gtx.Dp(8)).Op(gtx.Ops))
+	elevate(gtx, pal, image.Rectangle{Max: dims.Size}, gtx.Dp(8), elevPopover)
 	paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
 	// Block clicks on the menu background from reaching the scrim.
 	bg := clip.Rect{Max: dims.Size}.Push(gtx.Ops)

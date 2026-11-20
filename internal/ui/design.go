@@ -4,6 +4,7 @@ package ui
 // controls every screen is built from, so the whole app looks consistent.
 
 import (
+	"gioui.org/f32"
 	"image"
 	"image/color"
 
@@ -152,8 +153,14 @@ func (a *App) iconButton(c *widget.Clickable, ic *widget.Icon, active bool, pal 
 	return func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min = image.Point{}
 		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			sz := gtx.Dp(34)
-			r := gtx.Dp(8)
+			hit := gtx.Dp(40) // click target; the visible square is smaller
+			sz := gtx.Dp(36)
+			r := gtx.Dp(9)
+			inset := (hit - sz) / 2
+			t := pressScale(gtx, c, image.Pt(hit, hit))
+			defer t.Pop()
+			o0 := op.Offset(image.Pt(inset, inset)).Push(gtx.Ops)
+			defer o0.Pop()
 			switch {
 			case active:
 				paint.FillShape(gtx.Ops, pal.accentSoft, clip.UniformRRect(image.Rect(0, 0, sz, sz), r).Op(gtx.Ops))
@@ -166,14 +173,14 @@ func (a *App) iconButton(c *widget.Clickable, ic *widget.Icon, active bool, pal 
 			}
 			is := gtx.Dp(20)
 			o := (sz - is) / 2
-			t := op.Offset(image.Pt(o, o)).Push(gtx.Ops)
+			io := op.Offset(image.Pt(o, o)).Push(gtx.Ops)
 			igtx := gtx
 			igtx.Constraints = layout.Exact(image.Pt(is, is))
 			ic.Layout(igtx, col)
-			t.Pop()
+			io.Pop()
 			pointer.CursorPointer.Add(gtx.Ops)
 			focusRing(gtx, c, image.Pt(sz, sz), r, pal)
-			return layout.Dimensions{Size: image.Pt(sz, sz)}
+			return layout.Dimensions{Size: image.Pt(hit, hit)}
 		})
 	}
 }
@@ -184,7 +191,7 @@ func (a *App) flatButton(c *widget.Clickable, label string, active bool, pal pal
 		gtx.Constraints.Min = image.Point{} // size to content so rows can center it
 		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			m := op.Record(gtx.Ops)
-			dims := layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			dims := layout.Inset{Top: 8, Bottom: 8, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				l := material.Body2(a.th, label)
 				l.Color = pal.barFg
 				if active {
@@ -194,6 +201,8 @@ func (a *App) flatButton(c *widget.Clickable, label string, active bool, pal pal
 				return l.Layout(gtx)
 			})
 			call := m.Stop()
+			t := pressScale(gtx, c, dims.Size)
+			defer t.Pop()
 			switch {
 			case active:
 				paint.FillShape(gtx.Ops, pal.accentSoft, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
@@ -214,7 +223,7 @@ func (a *App) primaryButton(c *widget.Clickable, ic *widget.Icon, label string, 
 		gtx.Constraints.Min = image.Point{}
 		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			m := op.Record(gtx.Ops)
-			dims := layout.Inset{Top: 8, Bottom: 8, Left: 12, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			dims := layout.Inset{Top: 9, Bottom: 9, Left: 13, Right: 15}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if ic == nil {
@@ -235,11 +244,23 @@ func (a *App) primaryButton(c *widget.Clickable, ic *widget.Icon, label string, 
 				)
 			})
 			call := m.Stop()
+			t := pressScale(gtx, c, dims.Size)
+			defer t.Pop()
 			bg := pal.accent
 			if c.Hovered() {
-				bg = mix(bg, pal.barFg, 0.12)
+				bg = mix(bg, pal.barFg, 0.10)
 			}
-			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(9)).Op(gtx.Ops))
+			rr := gtx.Dp(9)
+			rect := image.Rectangle{Max: dims.Size}
+			if !c.Pressed() {
+				elevate(gtx, pal, rect, rr, elevButton)
+			}
+			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(rect, rr).Op(gtx.Ops))
+			// a hairline of light along the top edge makes the fill read as a surface
+			hl := color.NRGBA{255, 255, 255, 46}
+			top := clip.UniformRRect(rect, rr).Push(gtx.Ops)
+			paint.FillShape(gtx.Ops, hl, clip.Rect(image.Rect(0, 0, rect.Dx(), gtx.Dp(1))).Op())
+			top.Pop()
 			pointer.CursorPointer.Add(gtx.Ops)
 			call.Add(gtx.Ops)
 			focusRing(gtx, c, dims.Size, gtx.Dp(9), pal)
@@ -264,7 +285,7 @@ func (a *App) segmented(gtx layout.Context, clicks []widget.Clickable, labels []
 		w := func(gtx layout.Context) layout.Dimensions {
 			return clicks[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				m := op.Record(gtx.Ops)
-				d := layout.Inset{Top: 5, Bottom: 5, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				d := layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					l := material.Caption(a.th, labels[i])
 					l.Color = pal.barMuted
 					l.Alignment = text.Middle
@@ -281,7 +302,7 @@ func (a *App) segmented(gtx layout.Context, clicks []widget.Clickable, labels []
 				call := m.Stop()
 				if i == selected {
 					rr := gtx.Dp(7)
-					paint.FillShape(gtx.Ops, pal.shadow, clip.UniformRRect(image.Rectangle{Min: image.Pt(0, 1), Max: d.Size.Add(image.Pt(0, 1))}, rr).Op(gtx.Ops))
+					elevate(gtx, pal, image.Rectangle{Max: d.Size}, rr, elevButton)
 					paint.FillShape(gtx.Ops, pal.surface, clip.UniformRRect(image.Rectangle{Max: d.Size}, rr).Op(gtx.Ops))
 				} else if clicks[i].Hovered() {
 					paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: d.Size}, gtx.Dp(7)).Op(gtx.Ops))
@@ -352,25 +373,100 @@ func (a *App) sectionLabel(text string, pal palette) layout.Widget {
 	}
 }
 
-// surfaceCard draws a rounded surface with a soft shadow behind w (recorded).
-func surfaceCard(gtx layout.Context, pal palette, radius unit.Dp, elevated bool, w layout.Widget) layout.Dimensions {
+// Elevation: buttons cast the smallest shadow, cards a medium one, and
+// panels/menus/dialogs the largest. Flat surfaces use a hairline only.
+const (
+	elevFlat = iota
+	elevButton
+	elevCard
+	elevPopover
+)
+
+// softShadow paints a soft, downward shadow under rect. Gio has no blur, so
+// the shadow is a stack of faint rounded layers spreading outward. The
+// color is the palette's shadow tint (never pure black); its alpha scales
+// the strength per theme (dark themes need stronger shadows).
+func softShadow(gtx layout.Context, pal palette, rect image.Rectangle, radius int, y, blur unit.Dp, alpha float32) {
+	b := max(1, gtx.Dp(blur))
+	steps := min(b, 8)
+	c := pal.shadow
+	strength := float32(pal.shadow.A) / 40
+	a := alpha * strength * 255 / float32(steps)
+	c.A = uint8(min(255, max(1, a)))
+	base := rect.Add(image.Pt(0, gtx.Dp(y)))
+	for k := 1; k <= steps; k++ {
+		grow := b * k / steps / 2
+		paint.FillShape(gtx.Ops, c, clip.UniformRRect(base.Inset(-grow), radius+grow).Op(gtx.Ops))
+	}
+}
+
+// elevate draws the shadow of an element at the given elevation.
+func elevate(gtx layout.Context, pal palette, rect image.Rectangle, radius, level int) {
+	switch level {
+	case elevButton:
+		softShadow(gtx, pal, rect, radius, 1, 2, 0.10)
+	case elevCard: // a close contour plus a wide, faint diffuse layer
+		softShadow(gtx, pal, rect, radius, 1, 3, 0.06)
+		softShadow(gtx, pal, rect, radius, 6, 16, 0.05)
+	case elevPopover:
+		softShadow(gtx, pal, rect, radius, 2, 6, 0.10)
+		softShadow(gtx, pal, rect, radius, 14, 32, 0.10)
+	}
+}
+
+// surfaceCard draws a rounded surface at an elevation behind w (recorded):
+// a hairline edge, then the fill; shadows only from elevButton up.
+func surfaceCard(gtx layout.Context, pal palette, radius unit.Dp, level int, w layout.Widget) layout.Dimensions {
 	m := op.Record(gtx.Ops)
 	dims := w(gtx)
 	call := m.Stop()
 	r := gtx.Dp(radius)
 	rect := image.Rectangle{Max: dims.Size}
-	if elevated {
-		for i, a := range []uint8{pal.shadow.A / 3, pal.shadow.A / 2} {
-			sh := pal.shadow
-			sh.A = a
-			off := gtx.Dp(unit.Dp(2 + 3*i))
-			paint.FillShape(gtx.Ops, sh, clip.UniformRRect(rect.Add(image.Pt(0, off)).Inset(-i), r).Op(gtx.Ops))
-		}
-	}
+	elevate(gtx, pal, rect, r, level)
 	paint.FillShape(gtx.Ops, pal.line, clip.UniformRRect(rect.Inset(-1), r+1).Op(gtx.Ops))
 	paint.FillShape(gtx.Ops, pal.surface, clip.UniformRRect(rect, r).Op(gtx.Ops))
 	call.Add(gtx.Ops)
 	return dims
+}
+
+// inputBox is the surface of a text field: a hairline that turns into the
+// accent with a soft ring while the field has keyboard focus.
+func inputBox(gtx layout.Context, pal palette, focused bool, radius unit.Dp, w layout.Widget) layout.Dimensions {
+	m := op.Record(gtx.Ops)
+	dims := w(gtx)
+	call := m.Stop()
+	r := gtx.Dp(radius)
+	rect := image.Rectangle{Max: dims.Size}
+	edge := pal.line
+	if focused {
+		ring := pal.accent
+		ring.A = 60
+		paint.FillShape(gtx.Ops, ring, clip.UniformRRect(rect.Inset(-gtx.Dp(3)), r+gtx.Dp(3)).Op(gtx.Ops))
+		edge = pal.accent
+	}
+	paint.FillShape(gtx.Ops, edge, clip.UniformRRect(rect.Inset(-1), r+1).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, pal.surface, clip.UniformRRect(rect, r).Op(gtx.Ops))
+	call.Add(gtx.Ops)
+	return dims
+}
+
+// pressScale shrinks a control slightly while it is pressed (tactile
+// feedback). Call it before drawing, pop after.
+func pressScale(gtx layout.Context, c *widget.Clickable, size image.Point) op.TransformStack {
+	t := f32.AffineId()
+	if c.Pressed() {
+		ctr := f32.Pt(float32(size.X)/2, float32(size.Y)/2)
+		t = t.Scale(ctr, f32.Pt(0.96, 0.96))
+	}
+	return op.Affine(t).Push(gtx.Ops)
+}
+
+// colorDot is a small filled circle naming a color (e.g. a highlight's),
+// used instead of colored stripes on cards.
+func colorDot(gtx layout.Context, col color.NRGBA, d unit.Dp) layout.Dimensions {
+	s := gtx.Dp(d)
+	paint.FillShape(gtx.Ops, col, clip.Ellipse(image.Rect(0, 0, s, s)).Op(gtx.Ops))
+	return layout.Dimensions{Size: image.Pt(s, s), Baseline: s}
 }
 
 // menuItem is one row of a dropdown menu: icon, label, shortcut hint.
@@ -379,7 +475,7 @@ func (a *App) menuItem(c *widget.Clickable, ic *widget.Icon, label, hint string,
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			m := op.Record(gtx.Ops)
-			d := layout.Inset{Top: 7, Bottom: 7, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			d := layout.Inset{Top: 9, Bottom: 9, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						s := gtx.Dp(18)
