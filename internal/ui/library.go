@@ -570,7 +570,7 @@ func (v *libraryView) handleCardMenu(gtx layout.Context, id int64, c *card) {
 // ---------------------------------------------------------------- layout
 
 func (v *libraryView) layoutCover(gtx layout.Context, pal palette, b library.Book, size image.Point, hovered bool) layout.Dimensions {
-	r := gtx.Dp(4)
+	r := gtx.Dp(6)
 	elevate(gtx, pal, image.Rectangle{Max: size}, r, elevCard)
 	// A faint inside edge keeps light covers from melting into the page.
 	defer func() {

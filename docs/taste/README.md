@@ -15,7 +15,9 @@ anti-slop checks). Each site has a `.md` (Design Map + Taste DNA) and a `.json`.
 | Principle | Source | In readify |
 |---|---|---|
 | Only objects cast shadows | Apple | Covers, pages and floating menus have shadows; the "Continue reading" card, highlight cards and tiles are flat, told apart by fill and a hairline |
-| The covers bring the color | Apple | The interface stays neutral; "Continue reading" is washed with the book's own cover color |
+| The covers bring the color | Apple, Readwise | The interface stays neutral; "Continue reading" is a deep band in the book's own cover color with white type, the cover lifted off it and a white pill to resume |
+| Headings as a magazine would set them | Apple | Library pages open with a large serif title (34) and a gray line of counts; "All books" is a serif section heading |
+| The interface steps back | Linear | The sidebar shares the page's ground, divided by a hairline, instead of being a gray panel |
 | One colored action per screen | Linear, Readwise | "Resume reading" is the only filled accent button; "Add books" is neutral; the selected sidebar row is a neutral fill with only its icon in the accent |
 | Importance by gray tone | Linear | Three text tones: text, secondary (`barMuted`) and faint (`faint`: counts, shortcut hints) |
 | Hairlines instead of borders | Linear | Surfaces and inputs are edged with a translucent hairline (`edge`) that suits any background |

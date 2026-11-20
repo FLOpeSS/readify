@@ -34,6 +34,9 @@ const (
 	tsLead    unit.Sp = 16   // section headings, editors
 	tsTitle   unit.Sp = 19   // book titles in focus (hero, top bar)
 	tsDisplay unit.Sp = 22   // the readify wordmark
+	tsSection unit.Sp = 20   // section headings in the book face
+	tsHero    unit.Sp = 28   // the featured book's title
+	tsPage    unit.Sp = 34   // page titles ("Library")
 )
 
 // bookFace is for things that are books (titles, quotes); the interface
@@ -271,6 +274,54 @@ func (a *App) secondaryButton(c *widget.Clickable, ic *widget.Icon, label string
 			pointer.CursorPointer.Add(gtx.Ops)
 			call.Add(gtx.Ops)
 			focusRing(gtx, c, dims.Size, rr, pal)
+			return dims
+		})
+	}
+}
+
+// pillButton is a fully rounded button in given colors, for use on a
+// colored field (the "Continue reading" band).
+func (a *App) pillButton(c *widget.Clickable, ic *widget.Icon, label string, bg, fg color.NRGBA) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min = image.Point{}
+		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			m := op.Record(gtx.Ops)
+			dims := layout.Inset{Top: 10, Bottom: 10, Left: 16, Right: 20}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if ic == nil {
+							return layout.Dimensions{}
+						}
+						s := gtx.Dp(18)
+						gtx.Constraints = layout.Exact(image.Pt(s, s))
+						d := ic.Layout(gtx, fg)
+						d.Size.X += gtx.Dp(8)
+						return d
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						l := material.Body2(a.th, label)
+						l.Color = fg
+						l.Font.Weight = font.SemiBold
+						return l.Layout(gtx)
+					}),
+				)
+			})
+			call := m.Stop()
+			t := pressScale(gtx, c, dims.Size)
+			defer t.Pop()
+			rect := image.Rectangle{Max: dims.Size}
+			rr := dims.Size.Y / 2
+			fill := bg
+			if f := a.hoverAmount(gtx, c); f > 0 {
+				fill = mix(bg, fg, 0.08*f)
+			}
+			paint.FillShape(gtx.Ops, fill, clip.UniformRRect(rect, rr).Op(gtx.Ops))
+			pointer.CursorPointer.Add(gtx.Ops)
+			call.Add(gtx.Ops)
+			if gtx.Focused(c) {
+				w := gtx.Dp(2)
+				paint.FillShape(gtx.Ops, bg, clip.Stroke{Path: clip.UniformRRect(rect.Inset(-w-1), rr+w+1).Path(gtx.Ops), Width: float32(w)}.Op())
+			}
 			return dims
 		})
 	}

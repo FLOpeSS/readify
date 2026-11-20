@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -42,8 +43,8 @@ const (
 )
 
 const (
-	cardW   = 148 // dp
-	cardGap = 22  // dp
+	cardW   = 164 // dp
+	cardGap = 28  // dp
 )
 
 // homeUI is the redesigned library's extra state (embedded in libraryView).
@@ -228,7 +229,7 @@ func (v *libraryView) layoutSidebar(gtx layout.Context, pal palette) layout.Dime
 	w := gtx.Dp(220)
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 	size := image.Pt(w, gtx.Constraints.Max.Y)
-	paint.FillShape(gtx.Ops, pal.sidebar, clip.Rect{Max: size}.Op())
+	paint.FillShape(gtx.Ops, pal.bg, clip.Rect{Max: size}.Op())
 
 	var items []layout.Widget
 	head := func(s string) layout.Widget {
@@ -414,10 +415,32 @@ func logoMark(gtx layout.Context, pal palette, size unit.Dp) layout.Dimensions {
 	return layout.Dimensions{Size: rect.Size()}
 }
 
+// pageTitle is the large serif title of a library page with a line of
+// counts under it.
+func (a *App) pageTitle(gtx layout.Context, pal palette, title, sub string) layout.Dimensions {
+	return layout.Inset{Left: 24, Right: 24, Top: 14, Bottom: 18}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				l := material.Label(a.th, tsPage, title)
+				l.Font.Typeface = bookFace
+				l.Font.Weight = font.SemiBold
+				l.Color = pal.barFg
+				l.MaxLines = 1
+				return l.Layout(gtx)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				l := material.Body2(a.th, sub)
+				l.Color = pal.barMuted
+				return layout.Inset{Top: 2}.Layout(gtx, l.Layout)
+			}),
+		)
+	})
+}
+
 // emptyState is the centered message of a view with nothing in it: an
 // icon on a soft disc, a title, one sentence and optional actions.
 func (a *App) emptyState(gtx layout.Context, pal palette, ic *widget.Icon, title, sub string, actions ...layout.FlexChild) layout.Dimensions {
-	return layout.Inset{Top: 56, Bottom: 40, Left: 24, Right: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return layout.Inset{Top: 40, Bottom: 40, Left: 24, Right: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -643,35 +666,67 @@ func (v *libraryView) layoutGrid(gtx layout.Context, pal palette) layout.Dimensi
 	cols := v.columns(gtx)
 	rows := (len(v.books) + cols - 1) / cols
 	var head []layout.Widget
-	if v.hero != nil && v.view == viewAll && v.coll == 0 {
-		head = append(head, func(gtx layout.Context) layout.Dimensions { return v.layoutHero(gtx, pal) })
-	}
-	title := "All books"
+	title, sub := "Library", v.libraryLine()
 	switch {
 	case v.view == viewReading:
-		title = "Reading now"
+		title, sub = "Reading now", countLine(len(v.books), "book in progress", "books in progress")
 	case v.coll != 0:
 		for _, c := range v.colls {
 			if c.ID == v.coll {
 				title = c.Name
 			}
 		}
+		sub = countLine(len(v.books), "book", "books")
 	}
+	showHero := v.hero != nil && v.view == viewAll && v.coll == 0
 	head = append(head, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Left: 24, Right: 24, Top: 18, Bottom: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		return layout.Inset{Left: 24, Right: 24, Top: 14, Bottom: 18}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.End}.Layout(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					l := material.Subtitle1(a.th, title)
-					l.Color = pal.barFg
-					l.Font.Weight = font.SemiBold
-					return l.Layout(gtx)
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							l := material.Label(a.th, tsPage, title)
+							l.Font.Typeface = bookFace
+							l.Font.Weight = font.SemiBold
+							l.Color = pal.barFg
+							l.MaxLines = 1
+							return l.Layout(gtx)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							l := material.Body2(a.th, sub)
+							l.Color = pal.barMuted
+							return layout.Inset{Top: 2}.Layout(gtx, l.Layout)
+						}),
+					)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if showHero {
+						return layout.Dimensions{} // the sort sits above the grid instead
+					}
 					return a.segmented(gtx, v.btnSort[:], []string{"Recent", "Title", "Added"}, int(v.sort), false, pal)
 				}),
 			)
 		})
 	})
+	if showHero {
+		head = append(head, func(gtx layout.Context) layout.Dimensions { return v.layoutHero(gtx, pal) })
+		head = append(head, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: 24, Right: 24, Top: 30, Bottom: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						l := material.Label(a.th, tsSection, "All books")
+						l.Font.Typeface = bookFace
+						l.Font.Weight = font.SemiBold
+						l.Color = pal.barFg
+						return l.Layout(gtx)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return a.segmented(gtx, v.btnSort[:], []string{"Recent", "Title", "Added"}, int(v.sort), false, pal)
+					}),
+				)
+			})
+		})
+	}
 	empty := len(v.books) == 0
 	total := len(head) + rows
 	if empty {
@@ -721,8 +776,9 @@ func (v *libraryView) layoutEmpty(gtx layout.Context, pal palette) layout.Dimens
 	)
 }
 
-// layoutHero is the "Continue reading" card: the cover, washed with its
-// own color, beside where you are and how long is left.
+// layoutHero is the "Continue reading" band: a deep field in the book's
+// own cover color (Apple Books, Readwise), the cover large and lifted off
+// it, white type and a white pill to resume.
 func (v *libraryView) layoutHero(gtx layout.Context, pal palette) layout.Dimensions {
 	a := v.a
 	b := *v.hero
@@ -730,81 +786,122 @@ func (v *libraryView) layoutHero(gtx layout.Context, pal palette) layout.Dimensi
 	var tr pace.Tracker
 	tr.Restore(pace.State{SecondsPerPage: st.PaceSPP, Samples: st.PaceN})
 	left := pace.Format(tr.Remaining(float64(st.PageCount - st.Page - 1)))
-	meta := fmt.Sprintf("Page %d of %d · about %s left", st.Page+1, st.PageCount, left)
-	const radius = 16
-	return layout.Inset{Left: 24, Right: 24, Top: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	meta := fmt.Sprintf("%d%%  ·  Page %d of %d  ·  about %s left", int(frac*100+0.5), st.Page+1, st.PageCount, left)
+	from, to := v.bandColors(b)
+	white := color.NRGBA{255, 255, 255, 255}
+	soft := color.NRGBA{255, 255, 255, 190}
+	const radius = 22
+	return layout.Inset{Left: 24, Right: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return surfaceCard(gtx, pal, radius, elevFlat, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			m := op.Record(gtx.Ops)
-			dims := layout.Inset{Top: 20, Bottom: 20, Left: 20, Right: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						w := gtx.Dp(100)
-						return v.layoutCover(gtx, pal, b, image.Pt(w, w*3/2), false)
-					}),
-					layout.Rigid(layout.Spacer{Width: 24}.Layout),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								l := material.Caption(a.th, "Continue reading")
-								l.Color = pal.barMuted
-								l.Font.Weight = font.Medium
-								return l.Layout(gtx)
-							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								l := material.Label(a.th, tsDisplay, librarian.CleanTitle(b.Title))
-								l.Font.Typeface = bookFace
-								l.Color = pal.barFg
-								l.Font.Weight = font.SemiBold
-								l.MaxLines = 2
-								return layout.Inset{Top: 2}.Layout(gtx, l.Layout)
-							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								if b.Author == "" {
-									return layout.Dimensions{}
-								}
-								l := material.Body2(a.th, b.Author)
-								l.Color = pal.barMuted
-								return layout.Inset{Top: 2}.Layout(gtx, l.Layout)
-							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return layout.Inset{Top: 14, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-									return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-										layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-											w := min(gtx.Constraints.Max.X-gtx.Dp(48), gtx.Dp(260))
-											h := gtx.Dp(6)
-											paint.FillShape(gtx.Ops, pal.track, clip.UniformRRect(image.Rect(0, 0, w, h), h/2).Op(gtx.Ops))
-											paint.FillShape(gtx.Ops, pal.accent, clip.UniformRRect(image.Rect(0, 0, max(h, int(float64(w)*frac)), h), h/2).Op(gtx.Ops))
-											return layout.Dimensions{Size: image.Pt(w, h)}
-										}),
-										layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-											l := material.Caption(a.th, fmt.Sprintf("%d%%", int(frac*100+0.5)))
-											l.Color = pal.barFg
-											l.Font.Weight = font.Medium
-											return layout.Inset{Left: 10}.Layout(gtx, l.Layout)
-										}),
-									)
-								})
-							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								l := material.Caption(a.th, meta)
-								l.Color = pal.barMuted
-								return l.Layout(gtx)
-							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return layout.Inset{Top: 16}.Layout(gtx, a.primaryButton(&v.btnResume, icOpenBook, "Resume reading", pal))
-							}),
-						)
-					}),
-				)
-			})
-			call := m.Stop()
-			v.coverWash(gtx, pal, b, dims.Size, gtx.Dp(radius))
-			call.Add(gtx.Ops)
-			return dims
+		m := op.Record(gtx.Ops)
+		dims := layout.Inset{Top: 28, Bottom: 28, Left: 32, Right: 32}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					w := gtx.Dp(124)
+					size := image.Pt(w, w*3/2)
+					// a deeper shadow: the book sits on a colored field
+					softShadow(gtx, palette{shadow: color.NRGBA{A: 40}}, image.Rectangle{Max: size}, gtx.Dp(6), 2, 4, 0.18)
+					softShadow(gtx, palette{shadow: color.NRGBA{A: 40}}, image.Rectangle{Max: size}, gtx.Dp(6), 12, 28, 0.22)
+					return v.layoutCover(gtx, pal, b, size, false)
+				}),
+				layout.Rigid(layout.Spacer{Width: 32}.Layout),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							l := material.Caption(a.th, "Continue reading")
+							l.Color = soft
+							l.Font.Weight = font.SemiBold
+							return l.Layout(gtx)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							l := material.Label(a.th, tsHero, librarian.CleanTitle(b.Title))
+							l.Font.Typeface = bookFace
+							l.Color = white
+							l.Font.Weight = font.SemiBold
+							l.MaxLines = 2
+							return layout.Inset{Top: 6}.Layout(gtx, l.Layout)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if b.Author == "" {
+								return layout.Dimensions{}
+							}
+							l := material.Body1(a.th, b.Author)
+							l.Color = soft
+							return layout.Inset{Top: 4}.Layout(gtx, l.Layout)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return layout.Inset{Top: 22, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								w := min(gtx.Constraints.Max.X, gtx.Dp(320))
+								h := gtx.Dp(4)
+								paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, 64}, clip.UniformRRect(image.Rect(0, 0, w, h), h/2).Op(gtx.Ops))
+								paint.FillShape(gtx.Ops, white, clip.UniformRRect(image.Rect(0, 0, max(h, int(float64(w)*frac)), h), h/2).Op(gtx.Ops))
+								return layout.Dimensions{Size: image.Pt(w, h)}
+							})
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							l := material.Caption(a.th, meta)
+							l.Color = soft
+							return l.Layout(gtx)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return layout.Inset{Top: 20}.Layout(gtx, a.pillButton(&v.btnResume, icOpenBook, "Resume reading", white, from))
+						}),
+					)
+				}),
+			)
 		})
+		call := m.Stop()
+		rect := image.Rectangle{Max: dims.Size}
+		r := gtx.Dp(radius)
+		elevate(gtx, pal, rect, r, elevCard)
+		cl := clip.UniformRRect(rect, r).Push(gtx.Ops)
+		paint.LinearGradientOp{
+			Stop1: f32.Pt(0, 0), Color1: from,
+			Stop2: f32.Pt(float32(dims.Size.X), float32(dims.Size.Y)), Color2: to,
+		}.Add(gtx.Ops)
+		paint.PaintOp{}.Add(gtx.Ops)
+		// light from the top left, so the field reads as a surface
+		paint.LinearGradientOp{
+			Stop1: f32.Pt(0, 0), Color1: color.NRGBA{255, 255, 255, 12},
+			Stop2: f32.Pt(0, float32(dims.Size.Y)), Color2: color.NRGBA{255, 255, 255, 0},
+		}.Add(gtx.Ops)
+		paint.PaintOp{}.Add(gtx.Ops)
+		cl.Pop()
+		call.Add(gtx.Ops)
+		return dims
 	})
+}
+
+// bandColors is the field behind a featured book: its cover color, made
+// deep enough for white text, shading to a neighboring hue.
+func (v *libraryView) bandColors(b library.Book) (from, to color.NRGBA) {
+	tint := placeholderColor(b.Title)
+	if e, ok := v.covers.get(covers.Path(b.Path, b.Size, b.ModTime)); ok {
+		tint = e.tint
+	}
+	h, s, _ := rgbToHSL(float64(tint.R)/255, float64(tint.G)/255, float64(tint.B)/255)
+	s = math.Min(0.7, math.Max(0.45, s))
+	c := func(h, s, l float64) color.NRGBA {
+		r, g, b := hslToRGB(math.Mod(h+360, 360), s, l)
+		return color.NRGBA{uint8(r*255 + 0.5), uint8(g*255 + 0.5), uint8(b*255 + 0.5), 255}
+	}
+	return c(h, s, 0.34), c(h-12, s, 0.20)
+}
+
+// libraryLine is the line under "Library": how many books, how many open.
+func (v *libraryView) libraryLine() string {
+	s := countLine(len(v.all), "book", "books")
+	if v.reading > 0 {
+		s += fmt.Sprintf(" · %d in progress", v.reading)
+	}
+	return s
+}
+
+func countLine(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
 
 // coverWash tints the left of a card with the book's cover color, fading
@@ -841,51 +938,58 @@ func (v *libraryView) layoutCard(gtx layout.Context, pal palette, b library.Book
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 
 	frac, _, started, finished := a.progress(b)
-	status := "New"
+	// second line: who wrote it, and where you are when the bar can't say
+	var parts []string
 	switch {
 	case v.missing[b.ID]:
-		status = "File not found"
+		parts = append(parts, "File not found")
 	case finished:
-		status = "Finished"
+		parts = append(parts, "Finished")
 	case started:
-		status = fmt.Sprintf("%d%%", int(frac*100+0.5))
+		parts = append(parts, fmt.Sprintf("%d%%", int(frac*100+0.5)))
 	}
 	if b.Author != "" && !v.missing[b.ID] {
-		status += " · " + b.Author
+		parts = append(parts, b.Author)
 	}
+	status := strings.Join(parts, " · ")
 
 	return c.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				d := v.layoutCover(gtx, pal, b, image.Pt(w, coverH), c.click.Hovered())
-				focusRing(gtx, &c.click, d.Size, gtx.Dp(4), pal)
+				size := image.Pt(w, coverH)
+				d := v.layoutCover(gtx, pal, b, size, c.click.Hovered())
+				if started && !finished {
+					// progress along the foot of the cover, like a ribbon
+					r := gtx.Dp(6)
+					h := gtx.Dp(4)
+					cl := clip.UniformRRect(image.Rectangle{Max: size}, r).Push(gtx.Ops)
+					paint.FillShape(gtx.Ops, color.NRGBA{A: 110}, clip.Rect(image.Rect(0, size.Y-h, size.X, size.Y)).Op())
+					paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, 235}, clip.Rect(image.Rect(0, size.Y-h, max(h, int(float64(size.X)*frac)), size.Y)).Op())
+					cl.Pop()
+				}
+				if f := a.hoverAmount(gtx, &c.click); f > 0 {
+					paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, uint8(28 * f)}, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(6)).Op(gtx.Ops))
+				}
+				focusRing(gtx, &c.click, d.Size, gtx.Dp(6), pal)
 				return d
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !started || finished {
-					return layout.Spacer{Height: 8}.Layout(gtx)
-				}
-				return layout.Inset{Top: 6, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					h := gtx.Dp(3)
-					paint.FillShape(gtx.Ops, pal.track, clip.UniformRRect(image.Rect(0, 0, w, h), h/2).Op(gtx.Ops))
-					paint.FillShape(gtx.Ops, pal.accent, clip.UniformRRect(image.Rect(0, 0, max(h, int(float64(w)*frac)), h), h/2).Op(gtx.Ops))
-					return layout.Dimensions{Size: image.Pt(w, h)}
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				l := material.Body2(a.th, librarian.CleanTitle(b.Title))
+				l := material.Label(a.th, 15, librarian.CleanTitle(b.Title))
 				l.Font.Typeface = bookFace
 				l.MaxLines = 2
 				l.Color = pal.barFg
-				l.Font.Weight = font.Medium
-				return l.Layout(gtx)
+				l.Font.Weight = font.SemiBold
+				return layout.Inset{Top: 12}.Layout(gtx, l.Layout)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if status == "" {
+					return layout.Dimensions{}
+				}
 				l := material.Caption(a.th, status)
 				l.MaxLines = 1
 				l.Color = pal.barMuted
-				return l.Layout(gtx)
+				return layout.Inset{Top: 3}.Layout(gtx, l.Layout)
 			}),
 		)
 		// right-click target covering the card
@@ -901,31 +1005,21 @@ func (v *libraryView) layoutHighlights(gtx layout.Context, pal palette) layout.D
 	a := v.a
 	v.hlList.Axis = layout.Vertical
 	n := len(v.hlRows)
-	return material.List(a.th, &v.hlList).Layout(gtx, n+1, func(gtx layout.Context, i int) layout.Dimensions {
-		if i == 0 && n == 0 {
+	count := n + 1
+	if n == 0 {
+		count = 2 // title, then the empty state
+	}
+	return material.List(a.th, &v.hlList).Layout(gtx, count, func(gtx layout.Context, i int) layout.Dimensions {
+		if i == 0 {
+			sub := countLine(n, "highlight across your books", "highlights across your books")
+			if n == 0 {
+				sub = "Passages you mark while reading, newest first"
+			}
+			return a.pageTitle(gtx, pal, "Highlights", sub)
+		}
+		if n == 0 {
 			return a.emptyState(gtx, pal, icHighlight, "No highlights yet",
 				"Select text while reading and pick a color. Every highlight and note you make shows up here, across all your books.")
-		}
-		if i == 0 {
-			return layout.Inset{Left: 24, Right: 24, Top: 18, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						l := material.Subtitle1(a.th, "Highlights")
-						l.Color = pal.barFg
-						l.Font.Weight = font.SemiBold
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						msg := fmt.Sprintf("%d highlights across your books", n)
-						if n == 0 {
-							msg = "Select text while reading and pick a color to highlight it."
-						}
-						l := material.Body2(a.th, msg)
-						l.Color = pal.barMuted
-						return layout.Inset{Top: 2}.Layout(gtx, l.Layout)
-					}),
-				)
-			})
 		}
 		r := v.hlRows[i-1]
 		return layout.Inset{Left: 24, Right: 24, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
