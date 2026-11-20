@@ -5,8 +5,11 @@ import (
 	"math"
 	"strings"
 	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/klippa-app/go-pdfium/requests"
+	"github.com/klippa-app/go-pdfium/responses"
 )
 
 // Rect is a rectangle in normalized coordinates of the full page:
@@ -91,7 +94,51 @@ func (d *Document) TextLayout(i int) (*TextLayout, error) {
 		}
 		l.Chars[k] = ch
 	}
+	d.joinSurrogates(page, l.Chars)
 	return l, nil
+}
+
+// joinSurrogates (call with d.mu held) repairs characters outside the
+// Basic Multilingual Plane (emoji, math letters). PDFium reports them as
+// two UTF-16 halves, which arrive as two U+FFFD. The first half gets the
+// whole character and the second becomes an empty placeholder (R == 0),
+// so indices, which annotations refer to, stay the same.
+func (d *Document) joinSurrogates(page requests.Page, chars []Char) {
+	var tp *responses.FPDFText_LoadPage
+	defer func() {
+		if tp != nil {
+			_, _ = d.inst.FPDFText_ClosePage(&requests.FPDFText_ClosePage{TextPage: tp.TextPage})
+		}
+	}()
+	unit := func(k int) rune {
+		if tp == nil {
+			var err error
+			if tp, err = d.inst.FPDFText_LoadPage(&requests.FPDFText_LoadPage{Page: page}); err != nil {
+				tp = nil
+				return 0
+			}
+		}
+		u, err := d.inst.FPDFText_GetUnicode(&requests.FPDFText_GetUnicode{TextPage: tp.TextPage, Index: k})
+		if err != nil {
+			return 0
+		}
+		return rune(u.Unicode)
+	}
+	for k := 0; k+1 < len(chars); k++ {
+		if chars[k].R != utf8.RuneError || chars[k+1].R != utf8.RuneError {
+			continue
+		}
+		hi, lo := unit(k), unit(k+1)
+		if !utf16.IsSurrogate(hi) || !utf16.IsSurrogate(lo) {
+			continue
+		}
+		if r := utf16.DecodeRune(hi, lo); r != utf8.RuneError {
+			chars[k].R = r
+			chars[k].Box = chars[k].Box.Union(chars[k+1].Box)
+			chars[k+1] = Char{Rotated: chars[k].Rotated}
+			k++
+		}
+	}
 }
 
 // pageTransform (call with d.mu held) returns a function mapping page-space coordinates (PDF

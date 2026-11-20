@@ -127,7 +127,7 @@ var (
 	icMore      = mustIcon(icons.NavigationMoreHoriz)
 	icBooks     = mustIcon(icons.AVLibraryBooks)
 	icClock     = mustIcon(icons.ActionSchedule)
-	icHighlight = mustIcon(icons.EditorBorderColor)
+	icHighlight = mustIcon(icons.EditorFormatQuote)
 	icFolder    = mustIcon(icons.FileFolder)
 	icTag       = mustIcon(icons.ActionLabel)
 	icAdd       = mustIcon(icons.ContentAdd)
@@ -142,6 +142,7 @@ var (
 	icExport    = mustIcon(icons.FileFileDownload)
 	icScan      = mustIcon(icons.ActionFindInPage)
 	icOpen      = mustIcon(icons.ActionBook)
+	icOpenBook  = mustIcon(icons.CommunicationImportContacts)
 	icReturn    = mustIcon(icons.NavigationArrowBack)
 )
 
@@ -180,6 +181,7 @@ func (a *App) iconButton(c *widget.Clickable, ic *widget.Icon, active bool, pal 
 			io.Pop()
 			pointer.CursorPointer.Add(gtx.Ops)
 			focusRing(gtx, c, image.Pt(sz, sz), r, pal)
+			a.buttonTip(gtx, c, image.Pt(sz, sz), active, pal)
 			return layout.Dimensions{Size: image.Pt(hit, hit)}
 		})
 	}
@@ -365,10 +367,11 @@ func (a *App) toggleRow(gtx layout.Context, c *widget.Clickable, label string, o
 // sectionLabel is the small uppercase heading inside panels and sidebars.
 func (a *App) sectionLabel(text string, pal palette) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
+		// Sentence case: small capitals without letter spacing (which
+		// Gio can't add) read as cramped shouting.
 		l := material.Caption(a.th, text)
 		l.Color = pal.barMuted
 		l.Font.Weight = font.SemiBold
-		l.TextSize = tsLabel
 		return l.Layout(gtx)
 	}
 }

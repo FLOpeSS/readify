@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"log"
+	"math"
 	"os"
 	"os/exec"
 	"strings"
@@ -40,6 +41,7 @@ type coverCache struct {
 type coverEntry struct {
 	op      paint.ImageOp
 	size    image.Point
+	tint    color.NRGBA // the cover's own color, for washes behind it
 	ok      bool
 	loading bool
 	missing bool
@@ -64,6 +66,7 @@ func (c *coverCache) loader() {
 		} else {
 			e.op = paint.NewImageOp(img)
 			e.size = img.Bounds().Size()
+			e.tint = coverTint(img)
 			e.ok = true
 		}
 		c.mu.Unlock()
@@ -92,6 +95,75 @@ func (c *coverCache) get(path string) (*coverEntry, bool) {
 		return nil, false
 	}
 	return e, true
+}
+
+// coverTint is the average color of a cover, brought to a mid lightness
+// and a gentle saturation so a black or washed-out cover still gives a
+// usable tint.
+func coverTint(img image.Image) color.NRGBA {
+	b := img.Bounds()
+	step := max(1, min(b.Dx(), b.Dy())/40)
+	var r, g, bl, n float64
+	for y := b.Min.Y; y < b.Max.Y; y += step {
+		for x := b.Min.X; x < b.Max.X; x += step {
+			cr, cg, cb, _ := img.At(x, y).RGBA()
+			fr, fg, fb := float64(cr)/0xffff, float64(cg)/0xffff, float64(cb)/0xffff
+			// weigh colorful pixels more than black, white and grey ones
+			w := 0.15 + math.Max(fr, math.Max(fg, fb)) - math.Min(fr, math.Min(fg, fb))
+			r, g, bl, n = r+fr*w, g+fg*w, bl+fb*w, n+w
+		}
+	}
+	if n == 0 {
+		return color.NRGBA{128, 128, 128, 255}
+	}
+	h, sat, _ := rgbToHSL(r/n, g/n, bl/n)
+	sat = math.Min(0.55, math.Max(0.25, sat))
+	cr, cg, cb := hslToRGB(h, sat, 0.5)
+	return color.NRGBA{uint8(cr*255 + 0.5), uint8(cg*255 + 0.5), uint8(cb*255 + 0.5), 255}
+}
+
+func rgbToHSL(r, g, b float64) (h, s, l float64) {
+	mx, mn := math.Max(r, math.Max(g, b)), math.Min(r, math.Min(g, b))
+	l = (mx + mn) / 2
+	d := mx - mn
+	if d == 0 {
+		return 0, 0, l
+	}
+	s = d / (1 - math.Abs(2*l-1))
+	switch mx {
+	case r:
+		h = math.Mod((g-b)/d, 6)
+	case g:
+		h = (b-r)/d + 2
+	default:
+		h = (r-g)/d + 4
+	}
+	h *= 60
+	if h < 0 {
+		h += 360
+	}
+	return h, s, l
+}
+
+func hslToRGB(h, s, l float64) (r, g, b float64) {
+	c := (1 - math.Abs(2*l-1)) * s
+	x := c * (1 - math.Abs(math.Mod(h/60, 2)-1))
+	m := l - c/2
+	switch {
+	case h < 60:
+		r, g, b = c, x, 0
+	case h < 120:
+		r, g, b = x, c, 0
+	case h < 180:
+		r, g, b = 0, c, x
+	case h < 240:
+		r, g, b = 0, x, c
+	case h < 300:
+		r, g, b = x, 0, c
+	default:
+		r, g, b = c, 0, x
+	}
+	return r + m, g + m, b + m
 }
 
 // retryMissing forgets covers that did not exist yet (the librarian may
@@ -759,12 +831,16 @@ func (v *libraryView) layoutMenu(gtx layout.Context, pal palette) {
 	at.X = min(at.X, gtx.Constraints.Max.X-dims.Size.X-8)
 	at.Y = min(at.Y, gtx.Constraints.Max.Y-dims.Size.Y-8)
 	defer op.Offset(at).Push(gtx.Ops).Pop()
-	elevate(gtx, pal, image.Rectangle{Max: dims.Size}, gtx.Dp(8), elevPopover)
-	paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
 	// Block clicks on the menu background from reaching the scrim.
 	bg := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &v.menuRows)
 	bg.Pop()
+	defer v.a.appear(gtx, &v.menuAt, image.Point{})()
+	r := gtx.Dp(10)
+	rect := image.Rectangle{Max: dims.Size}
+	elevate(gtx, pal, rect, r, elevPopover)
+	paint.FillShape(gtx.Ops, pal.line, clip.UniformRRect(rect.Inset(-1), r+1).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, pal.surface, clip.UniformRRect(rect, r).Op(gtx.Ops))
 	call.Add(gtx.Ops)
 }
 

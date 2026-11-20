@@ -99,8 +99,8 @@ func TestRunOnScan(t *testing.T) {
 	if NeedsOCR(d) {
 		t.Error("the OCR copy still looks scanned")
 	}
-	if !strings.Contains(strings.ToLower(text), "pascal") {
-		t.Error("expected the recognized text to contain words from the page")
+	if w := probeWord(t, book, 10); !strings.Contains(strings.ToLower(text), w) {
+		t.Errorf("expected the recognized text to contain %q, a word of the page", w)
 	}
 }
 
@@ -162,4 +162,36 @@ func TestCopyForFindsLegacyName(t *testing.T) {
 	if p, ok := CopyFor(src); !ok || p != old {
 		t.Fatalf("CopyFor = %q %v, want the copy made before the rename", p, ok)
 	}
+}
+
+// probeWord picks a word from the text layer of a page of the original
+// book (frequent, plain ASCII letters, at least 5 long) to look for in the
+// OCR of its scan, so the test works with any test book.
+func probeWord(t *testing.T, book string, page int) string {
+	t.Helper()
+	d, err := pdf.Open(book)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer d.Close()
+	text, err := d.PageText(page)
+	if err != nil {
+		t.Skip(err)
+	}
+	count := map[string]int{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return r < 'a' || r > 'z' }) {
+		if len(w) >= 5 {
+			count[w]++
+		}
+	}
+	best := ""
+	for w, n := range count {
+		if best == "" || n > count[best] || (n == count[best] && (len(w) > len(best) || (len(w) == len(best) && w < best))) {
+			best = w
+		}
+	}
+	if best == "" {
+		t.Skipf("page %d has no plain word to look for", page+1)
+	}
+	return best
 }

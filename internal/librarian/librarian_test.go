@@ -214,8 +214,9 @@ func TestScannedBookBecomesSearchable(t *testing.T) {
 	}
 	if src.PageCount() < 11 {
 		src.Close()
-		t.Skip("needs the Brás Cubas test book")
+		t.Skip("needs a test book of at least 11 pages")
 	}
+	word := probeWord(t, book, 10)
 	img, err := src.Render(10, 150, pdf.Crop{})
 	src.Close()
 	if err != nil {
@@ -252,7 +253,7 @@ func TestScannedBookBecomesSearchable(t *testing.T) {
 		}
 	}
 	waitIndexed()
-	if hits, _ := db.SearchBook(b.ID, "pascal", 5); len(hits) != 0 {
+	if hits, _ := db.SearchBook(b.ID, word, 5); len(hits) != 0 {
 		t.Fatal("a scan without OCR should have no searchable text")
 	}
 
@@ -268,9 +269,41 @@ func TestScannedBookBecomesSearchable(t *testing.T) {
 		}
 	}
 	waitIndexed()
-	hits, err := db.SearchBook(b.ID, "pascal", 5)
+	hits, err := db.SearchBook(b.ID, word, 5)
 	if err != nil || len(hits) == 0 {
 		t.Fatalf("after OCR the scan should be searchable: %v %v", hits, err)
 	}
 	t.Logf("found in the OCR'd scan: …%s…", hits[0].Snippet)
+}
+
+// probeWord picks a word from the text layer of a page of the original
+// book (frequent, plain ASCII letters, at least 5 long) to look for in the
+// OCR of its scan, so the test works with any test book.
+func probeWord(t *testing.T, book string, page int) string {
+	t.Helper()
+	d, err := pdf.Open(book)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer d.Close()
+	text, err := d.PageText(page)
+	if err != nil {
+		t.Skip(err)
+	}
+	count := map[string]int{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return r < 'a' || r > 'z' }) {
+		if len(w) >= 5 {
+			count[w]++
+		}
+	}
+	best := ""
+	for w, n := range count {
+		if best == "" || n > count[best] || (n == count[best] && (len(w) > len(best) || (len(w) == len(best) && w < best))) {
+			best = w
+		}
+	}
+	if best == "" {
+		t.Skipf("page %d has no plain word to look for", page+1)
+	}
+	return best
 }

@@ -220,6 +220,11 @@ func buildLines(chars []pdf.Char, h float64) []textLine {
 		if c.Rotated || r == 0 || r == '\r' || r == '\n' {
 			continue
 		}
+		if r == 0xFE0F || r == 0x20E3 {
+			// Emoji style selector and the keycap frame: "1️⃣" reads as
+			// "1" (the frame can't be drawn around a digit from another font).
+			continue
+		}
 		if unicode.IsSpace(r) {
 			pendingSpace = true
 			continue

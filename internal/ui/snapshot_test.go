@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"gioui.org/f32"
+	"gioui.org/io/pointer"
 	"image"
 	"image/png"
 	"os"
@@ -45,7 +47,7 @@ func TestSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &App{th: newTheme(), store: store, db: db, prefs: state.Prefs{SpeechRate: 1},
+	a := &App{noMotion: true, th: newTheme(), store: store, db: db, prefs: state.Prefs{SpeechRate: 1},
 		openCh: make(chan string, 1), msgCh: make(chan string, 4)}
 	a.lib = librarian.New(db, func() {})
 	a.libView = newLibraryView(a)
@@ -99,8 +101,23 @@ func TestSnapshots(t *testing.T) {
 	a.chrome.lastMove = time.Now()
 	shot("2-reader-sepia", 20)
 
+	a.chrome.trackHov, a.chrome.trackX = true, a.chrome.trackW*2/5
+	a.chrome.lastMove = time.Now()
+	shot("2b-track-hover", 4)
+	a.chrome.trackHov = false
+
+	// rest the pointer on the search button until its tooltip shows
+	router.Queue(pointer.Event{Kind: pointer.Move, Position: f32.Pt(W-189, 24), Source: pointer.Mouse})
+	a.chrome.lastMove = time.Now()
+	shot("2c-tooltip", 16)
+	router.Queue(pointer.Event{Kind: pointer.Move, Position: f32.Pt(W/2, H/2), Source: pointer.Mouse})
+	shot("tmp", 2)
+
 	a.chrome.panel = panelText
 	a.chrome.lastMove = time.Now()
+	a.noMotion = false
+	shot("3a-text-panel-opening", 2) // mid-animation
+	a.noMotion = true
 	shot("3-text-panel", 8)
 
 	a.setTheme(imgproc.ThemeDark)
@@ -132,5 +149,10 @@ func TestSnapshots(t *testing.T) {
 	a.libView.view = viewHighlights
 	a.libView.dirty = true
 	shot("7-highlights-empty", 6)
+
+	a.setTheme(imgproc.ThemeDark)
+	a.libView.view = viewAll
+	a.libView.dirty = true
+	shot("8-library-dark", 10)
 	os.Remove(filepath.Join(out, "tmp.png"))
 }

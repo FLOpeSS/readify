@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"gioui.org/app"
-	"gioui.org/font/gofont"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -81,7 +80,14 @@ type book struct {
 
 // App is the whole window.
 type App struct {
-	w     *app.Window
+	w *app.Window
+
+	// motion (see motion.go); noMotion turns animations off
+	anims    map[any]*appearState
+	frameN   uint64
+	noMotion bool
+	tip      tooltipState
+
 	th    *material.Theme
 	store *state.Store
 	prefs state.Prefs
@@ -114,9 +120,10 @@ type App struct {
 // Run opens the window and blocks until it is closed.
 func Run(initialPath string) error {
 	a := &App{
-		w:      new(app.Window),
-		openCh: make(chan string, 1),
-		msgCh:  make(chan string, 4),
+		w:        new(app.Window),
+		openCh:   make(chan string, 1),
+		msgCh:    make(chan string, 4),
+		noMotion: !desktopAnimations(),
 	}
 	a.w.Option(app.Title(appName), app.Size(unit.Dp(1100), unit.Dp(900)), app.MinSize(unit.Dp(480), unit.Dp(360)))
 	a.th = newTheme()
@@ -167,7 +174,7 @@ func Run(initialPath string) error {
 // system's sans-serif and the bundled Go fonts) at 14sp.
 func newTheme() *material.Theme {
 	th := material.NewTheme()
-	th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
+	th.Shaper = text.NewShaper(text.WithCollection(fontCollection()))
 	th.TextSize = tsBody
 	th.Face = uiFace
 	return th
@@ -413,6 +420,7 @@ func (a *App) setStyle(f func(*render.Style)) {
 // ---------------------------------------------------------------- frame
 
 func (a *App) frame(gtx layout.Context) {
+	a.frameN++
 	// Results from background work.
 	select {
 	case p := <-a.openCh:

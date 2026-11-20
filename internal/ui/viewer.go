@@ -51,6 +51,9 @@ type Viewer struct {
 	contentW float64
 	gap      float64
 
+	// Shadow is the color of the shadow under pages (none when zero).
+	Shadow color.NRGBA
+
 	cursor     f32.Point
 	dragging   bool
 	dragLast   f32.Point
@@ -183,7 +186,7 @@ func (v *Viewer) computeLayout(gtx layout.Context, st render.Style) {
 		v.widths = make([]float64, n)
 	}
 	v.tops, v.heights, v.widths = v.tops[:n], v.heights[:n], v.widths[:n]
-	v.gap = float64(gtx.Dp(12))
+	v.gap = float64(gtx.Dp(16))
 	pxPerPtAt1 := float64(gtx.Metric.PxPerDp) * 96 / 72
 
 	maxW := 0.0
@@ -444,9 +447,13 @@ func (v *Viewer) drawPage(gtx layout.Context, i, dpi int, at image.Point, paper,
 	w, h := int(v.widths[i]), int(v.heights[i])
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 
-	// soft shadow
-	sh := gtx.Dp(2)
-	paint.FillShape(gtx.Ops, color.NRGBA{A: 40}, clip.Rect{Min: image.Pt(sh, sh), Max: image.Pt(w+sh, h+sh)}.Op())
+	// paper resting on the desk: a close contact shadow and a wide soft one
+	if v.Shadow.A > 0 {
+		sp := palette{shadow: v.Shadow}
+		rect := image.Rect(0, 0, w, h)
+		softShadow(gtx, sp, rect, 0, 1, 2, 0.12)
+		softShadow(gtx, sp, rect, 0, 6, 20, 0.08)
+	}
 
 	defer clip.Rect{Max: image.Pt(w, h)}.Push(gtx.Ops).Pop()
 	pointer.CursorText.Add(gtx.Ops)

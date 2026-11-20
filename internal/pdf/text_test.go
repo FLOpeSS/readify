@@ -142,3 +142,36 @@ func TestRotatedChars(t *testing.T) {
 	}
 	t.Logf("%d of %d chars rotated: %q", len(rotated), len(l.Chars), string(rotated))
 }
+
+// TestLayoutJoinsSurrogates checks that emoji and other characters outside
+// the BMP come out whole, never as a pair of U+FFFD.
+func TestLayoutJoinsSurrogates(t *testing.T) {
+	path := os.Getenv("READER_TEST_PDF")
+	if path == "" {
+		t.Skip("READER_TEST_PDF not set")
+	}
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	wide := 0
+	for i := 0; i < d.PageCount(); i++ {
+		l, err := d.TextLayout(i)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k, c := range l.Chars {
+			if c.R > 0xFFFF {
+				wide++
+			}
+			if k > 0 && c.R == '�' && l.Chars[k-1].R == '�' {
+				t.Fatalf("page %d char %d: a split surrogate pair", i+1, k)
+			}
+		}
+		if s := l.Text(0, len(l.Chars)); strings.ContainsRune(s, 0) {
+			t.Fatalf("page %d: text contains a NUL placeholder", i+1)
+		}
+	}
+	t.Logf("%d characters outside the BMP", wide)
+}

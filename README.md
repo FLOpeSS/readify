@@ -33,9 +33,11 @@ make uninstall    # removes the program; your library and notes stay
 
 - Quiet reading screen: an icon bar on top and progress at the bottom that fade away a few seconds after you stop moving the mouse, leaving only the page and a hairline progress bar
 - One “Aa” panel for everything visual: theme, pages or reflowed text, zoom, crop, ruler, text size, font, spacing and column width
-- Bottom bar: page box, progress track with chapter marks (click to jump) and time left in the chapter, learned from your own reading pace
+- Bottom bar: page box, progress track split at chapters (hover to see the page and chapter, click to jump) and time left in the chapter, learned from your own reading pace
+- Toolbar buttons explain themselves and their shortcut when you rest the pointer on them; panels and menus open with a short animation (off when the desktop's Animations setting is off)
+- Emoji in books display in reflow and search (monochrome Noto Emoji, bundled under the SIL Open Font License: `internal/ui/fonts/OFL.txt`)
 - Contents generated from chapter headings for PDFs without a table of contents
-- Library home with “Continue reading”, Reading now, a Highlights view across all books, and a theme picker; interface font Inter
+- Library home with “Continue reading” (tinted with the book's cover color), Reading now, a Highlights view across all books, and a theme picker; interface font Inter
 
 **Library**
 

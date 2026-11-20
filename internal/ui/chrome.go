@@ -8,7 +8,7 @@ package ui
 import (
 	"fmt"
 	"image"
-	"strings"
+	"math"
 	"time"
 
 	"gioui.org/font"
@@ -56,6 +56,8 @@ type chromeUI struct {
 	helpTag  tag
 	trackTag tag
 	trackW   int
+	trackHov bool // pointer over the progress track
+	trackX   int  // its x on the track
 
 	btnLibrary, btnContents, btnSearch, btnText, btnListen, btnBookmark, btnMore, btnHistory widget.Clickable
 
@@ -167,6 +169,7 @@ func (a *App) layoutReader(gtx layout.Context, pal palette) layout.Dimensions {
 	size := gtx.Constraints.Max
 	paint.FillShape(gtx.Ops, pal.bg, clip.Rect{Max: size}.Op())
 	b.viewer.PadTop, b.viewer.PadBottom = gtx.Dp(topBarH), gtx.Dp(bottomBarH)
+	b.viewer.Shadow = pal.shadow
 
 	layout.Flex{}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -298,7 +301,7 @@ func (a *App) layoutBottomBar(gtx layout.Context, pal palette, interactive bool)
 			return l.Layout(gtx)
 		}
 	}
-	layout.Inset{Left: 10, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	layout.Inset{Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		// Lay the row out at its natural height and center it vertically
 		// (a stretched minimum height would pin each label to the top).
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -321,14 +324,22 @@ func (a *App) bottomRow(gtx layout.Context, pal palette, cur, n int, muted func(
 				return layout.Inset{Right: 6}.Layout(gtx, a.flatButton(&c.btnHistory, fmt.Sprintf("← p. %d", p+1), false, pal))
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(40), gtx.Dp(40)
+				// the current page, in a small field you can type a page into
 				gtx.Constraints.Min.Y = 0
-				e := material.Editor(a.th, &a.pageEd, "")
-				e.TextSize = tsCaption
-				e.Color = pal.barFg
-				return e.Layout(gtx)
+				return inputBox(gtx, pal, gtx.Focused(&a.pageEd), 6, func(gtx layout.Context) layout.Dimensions {
+					w := gtx.Dp(44)
+					gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
+					return layout.Inset{Top: 3, Bottom: 3, Left: 4, Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						e := material.Editor(a.th, &a.pageEd, "")
+						e.TextSize = tsCaption
+						e.Color = pal.barFg
+						e.Font.Weight = font.Medium
+						a.pageEd.Alignment = text.Middle
+						return e.Layout(gtx)
+					})
+				})
 			}),
-			layout.Rigid(muted(fmt.Sprintf(" / %d", n))),
+			layout.Rigid(muted(fmt.Sprintf("  of %d", n))),
 			layout.Rigid(layout.Spacer{Width: 14}.Layout),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return a.layoutTrack(gtx, pal, cur, n) }),
 			layout.Rigid(layout.Spacer{Width: 14}.Layout),
@@ -337,45 +348,102 @@ func (a *App) bottomRow(gtx layout.Context, pal palette, cur, n int, muted func(
 	}
 }
 
-// layoutTrack is the progress bar with chapter marks; clicking jumps.
+// layoutTrack is the progress bar, split into segments at chapters.
+// Hovering shows the page and chapter under the pointer; clicking jumps.
 func (a *App) layoutTrack(gtx layout.Context, pal palette, cur, n int) layout.Dimensions {
 	c := &a.chrome
 	w := gtx.Constraints.Max.X
-	hit := gtx.Dp(16)
-	th := gtx.Dp(4)
+	hit := gtx.Dp(20)
 	c.trackW = w
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &c.trackTag, Kinds: pointer.Press | pointer.Drag})
+		ev, ok := gtx.Event(pointer.Filter{Target: &c.trackTag, Kinds: pointer.Press | pointer.Drag | pointer.Move | pointer.Enter | pointer.Leave | pointer.Cancel})
 		if !ok {
 			break
 		}
-		if e, ok := ev.(pointer.Event); ok && w > 0 && n > 0 {
+		e, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		switch e.Kind {
+		case pointer.Leave, pointer.Cancel:
+			c.trackHov = false
+		default:
+			c.trackHov = true
+			c.trackX = int(e.Position.X)
+		}
+		if (e.Kind == pointer.Press || e.Kind == pointer.Drag) && w > 0 && n > 0 {
 			f := clampF(float64(e.Position.X)/float64(w), 0, 1)
 			a.goToPage(int(f * float64(n-1)))
 		}
 	}
+	th := gtx.Dp(4)
+	if c.trackHov {
+		th = gtx.Dp(6)
+	}
 	y := (hit - th) / 2
 	paint.FillShape(gtx.Ops, pal.track, clip.UniformRRect(image.Rect(0, y, w, y+th), th/2).Op(gtx.Ops))
+	chs := a.chapters()
 	if n > 1 {
 		done := int(float64(w) * float64(cur) / float64(n-1))
 		paint.FillShape(gtx.Ops, pal.accent, clip.UniformRRect(image.Rect(0, y, max(th, done), y+th), th/2).Op(gtx.Ops))
-		tick := mix(pal.track, pal.barFg, 0.25)
-		chs := a.chapters()
-		if len(chs) > 0 && w/len(chs) < gtx.Dp(12) {
-			chs = nil // too many chapters to mark (e.g. a novel of 160 short ones)
+		marks := chs
+		if len(marks) > 0 && w/len(marks) < gtx.Dp(12) {
+			marks = nil // too many chapters to mark (e.g. a novel of 160 short ones)
 		}
-		for _, ch := range chs {
+		// chapters split the bar with small gaps, like a segmented track
+		gap := max(1, gtx.Dp(2))
+		for _, ch := range marks {
 			x := int(float64(w) * float64(ch.Page) / float64(n-1))
-			if x > 2 && x < w-2 {
-				paint.FillShape(gtx.Ops, tick, clip.Rect(image.Rect(x-1, y-gtx.Dp(3), x+1, y+th+gtx.Dp(3))).Op())
+			if x > th && x < w-th {
+				paint.FillShape(gtx.Ops, pal.bar, clip.Rect(image.Rect(x-gap/2, y-1, x-gap/2+gap, y+th+1)).Op())
 			}
 		}
+	}
+	if c.trackHov && n > 0 && w > 0 {
+		a.trackLabel(gtx, pal, chs, n, w, y)
 	}
 	area := clip.Rect{Max: image.Pt(w, hit)}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &c.trackTag)
 	pointer.CursorPointer.Add(gtx.Ops)
 	area.Pop()
 	return layout.Dimensions{Size: image.Pt(w, hit)}
+}
+
+// trackLabel floats "p. 41 · Chapter" above the track at the pointer.
+func (a *App) trackLabel(gtx layout.Context, pal palette, chs []pdf.OutlineItem, n, w, y int) {
+	c := &a.chrome
+	x := clampInt(c.trackX, 0, w)
+	page := int(math.Round(float64(x) / float64(w) * float64(n-1)))
+	label := fmt.Sprintf("Page %d", page+1)
+	for _, ch := range chs {
+		if ch.Page >= 0 && ch.Page <= page {
+			label = fmt.Sprintf("Page %d · %s", page+1, ch.Title)
+		}
+	}
+	// marker on the track
+	r := gtx.Dp(6)
+	cy := y + (gtx.Dp(6))/2
+	paint.FillShape(gtx.Ops, pal.surface, clip.Ellipse(image.Rect(x-r, cy-r, x+r, cy+r)).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, pal.accent, clip.Stroke{Path: clip.Ellipse(image.Rect(x-r, cy-r, x+r, cy+r)).Path(gtx.Ops), Width: float32(gtx.Dp(2))}.Op())
+
+	m := op.Record(gtx.Ops)
+	lg := gtx
+	lg.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(320), gtx.Dp(60))}
+	d := surfaceCard(lg, pal, 8, elevPopover, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			l := material.Caption(a.th, label)
+			l.Color = pal.barFg
+			l.MaxLines = 1
+			return l.Layout(gtx)
+		})
+	})
+	call := m.Stop()
+	lx := clampInt(x-d.Size.X/2, 0, max(0, w-d.Size.X))
+	m = op.Record(gtx.Ops)
+	st := op.Offset(image.Pt(lx, y-d.Size.Y-gtx.Dp(12))).Push(gtx.Ops)
+	call.Add(gtx.Ops)
+	st.Pop()
+	op.Defer(gtx.Ops, m.Stop())
 }
 
 // layoutThinProgress is the hairline progress shown while the bars hide.
@@ -479,6 +547,12 @@ func (a *App) layoutPanels(gtx layout.Context, pal palette) {
 	area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &c.panelTag) // clicks inside don't close it
 	area.Pop()
+	// grow out of the button that opened it
+	origin := image.Pt(dims.Size.X-gtx.Dp(20), 0)
+	if c.panel == panelText {
+		origin.X = dims.Size.X - gtx.Dp(34*3) + gtx.Dp(20)
+	}
+	defer a.appear(gtx, [2]int{1, c.panel}, origin)()
 	call.Add(gtx.Ops)
 }
 
@@ -537,7 +611,7 @@ func (a *App) layoutTextPanel(gtx layout.Context, pal palette) layout.Dimensions
 	}
 
 	children := []layout.FlexChild{
-		label("THEME"),
+		label("Theme"),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			var kids []layout.FlexChild
 			for i, t := range []imgproc.Theme{imgproc.ThemeLight, imgproc.ThemeSepia, imgproc.ThemeDark} {
@@ -552,7 +626,7 @@ func (a *App) layoutTextPanel(gtx layout.Context, pal palette) layout.Dimensions
 			return layout.Flex{}.Layout(gtx, kids...)
 		}),
 		gap,
-		label("LAYOUT"),
+		label("Layout"),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			sel := 0
 			if b.reflow.on {
@@ -569,10 +643,10 @@ func (a *App) layoutTextPanel(gtx layout.Context, pal palette) layout.Dimensions
 		}
 		st := b.r.Style()
 		children = append(children,
-			label("ZOOM"),
+			label("Zoom"),
 			stepper(&c.zoomOut, &c.zoomFit, &c.zoomIn, zoom),
 			gap,
-			label("PAGE"),
+			label("Page"),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return a.toggleRow(gtx, &c.cropToggle, "Crop margins", st.Crop, pal)
 			}),
@@ -586,19 +660,19 @@ func (a *App) layoutTextPanel(gtx layout.Context, pal palette) layout.Dimensions
 			fontSel = 1
 		}
 		children = append(children,
-			label("TEXT"),
+			label("Text"),
 			stepper(&c.sizeDown, nil, &c.sizeUp, fmt.Sprintf("Size %d", int(p.ReflowSize))),
 			layout.Rigid(layout.Spacer{Height: 8}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return a.segmented(gtx, c.fontClicks[:], []string{"Serif", "Sans"}, fontSel, true, pal)
 			}),
 			gap,
-			label("LINE SPACING"),
+			label("Line spacing"),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return a.segmented(gtx, c.spacingClicks[:], []string{"Compact", "Normal", "Relaxed"}, nearest(reflowSpacings, p.ReflowLine), true, pal)
 			}),
 			gap,
-			label("COLUMN"),
+			label("Column"),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return a.segmented(gtx, c.widthClicks[:], []string{"Narrow", "Medium", "Wide"}, nearest(reflowWidths, p.ReflowWidth), true, pal)
 			}),
@@ -689,6 +763,8 @@ func (a *App) layoutHelp(gtx layout.Context, pal palette) {
 			return
 		}
 	}
+	done := a.appear(gtx, &c.help, gtx.Constraints.Max.Div(2))
+	defer done()
 	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X-gtx.Dp(32), gtx.Dp(640))
 		gtx.Constraints.Min = image.Point{}
@@ -702,7 +778,7 @@ func (a *App) layoutHelp(gtx layout.Context, pal palette) {
 					}
 					cols = append(cols, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						rows := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return layout.Inset{Bottom: 10}.Layout(gtx, a.sectionLabel(strings.ToUpper(g.title), pal))
+							return layout.Inset{Bottom: 10}.Layout(gtx, a.sectionLabel(g.title, pal))
 						})}
 						for _, k := range g.keys {
 							k := k
