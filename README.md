@@ -1,4 +1,4 @@
-# Reader
+# readify
 
 A fast desktop PDF reader for books, written in Go with [Gio](https://gioui.org) and [PDFium](https://pdfium.googlesource.com/pdfium/).
 
@@ -16,11 +16,19 @@ Then:
 
 ```
 make build                        # downloads PDFium the first time
-make run FILE=~/Books/book.pdf    # or just ./bin/reader to see recent books
+make run FILE=~/Books/book.pdf    # or just ./bin/readify to open your library
 make test
 ```
 
 ## Features
+
+**Design**
+
+- Quiet reading screen: an icon bar on top and progress at the bottom that fade away a few seconds after you stop moving the mouse, leaving only the page and a hairline progress bar
+- One “Aa” panel for everything visual: theme, pages or reflowed text, zoom, crop, ruler, text size, font, spacing and column width
+- Bottom bar: page box, progress track with chapter marks (click to jump) and time left in the chapter, learned from your own reading pace
+- Contents generated from chapter headings for PDFs without a table of contents
+- Library home with “Continue reading”, Reading now, a Highlights view across all books, and a theme picker; interface font Inter
 
 **Library**
 
@@ -72,6 +80,8 @@ make test
 | Ctrl+C | Copy selected text |
 | Ctrl+B | Bookmark this page |
 | Esc | Close popup / clear selection |
+| ? | Keyboard shortcuts |
+| Ctrl+K | Search the library (on the home screen) |
 | V | Reflow mode on/off (then Ctrl + `+`/`-` change the text size) |
 | L | Read aloud / pause |
 | R | Reading ruler (then J/K move it) |
@@ -87,7 +97,7 @@ make test
 
 | Path | What |
 |---|---|
-| `cmd/reader` | Entry point |
+| `cmd/readify` | Entry point |
 | `internal/pdf` | PDF engine wrapper (the only code that talks to PDFium) |
 | `internal/render` | Background page renderer, cache, margin analysis |
 | `internal/imgproc` | Theme recoloring and content-bounds detection |
@@ -99,5 +109,6 @@ make test
 | `internal/dict` | Word lookup: StarDict reader and Wiktionary client |
 | `internal/reflow` | Page layout analysis: paragraphs and headings for reflow mode |
 | `internal/ocr` | Scan detection and OCR via OCRmyPDF |
+| `internal/pace` | Reading pace and time-left estimates |
 | `internal/state` | Saved reading positions and preferences (`~/.config/pdfreader/state.json`) |
 | `internal/ui` | Window, viewer, toolbar, sidebar, start screen |

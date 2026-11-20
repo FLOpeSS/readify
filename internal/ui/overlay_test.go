@@ -184,9 +184,14 @@ func TestReflowNavigation(t *testing.T) {
 	u.blocks = nil
 	a.toggleReflow() // off
 	a.toggleReflow() // on: rebuilds
-	a.toggleReflow() // off during the build
-	if u.building || u.on {
-		t.Fatal("turning reflow off should stop the build")
+	a.toggleReflow() // off during the build: the analysis finishes (it also
+	// feeds the generated contents) but reflow stays off, silently.
+	for deadline := time.Now().Add(20 * time.Second); u.building && time.Now().Before(deadline); {
+		a.pollReflow()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if u.on || u.blocks == nil {
+		t.Fatalf("after the build: on=%v, %d blocks", u.on, len(u.blocks))
 	}
 	select {
 	case m := <-a.msgCh:

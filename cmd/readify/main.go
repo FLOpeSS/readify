@@ -1,6 +1,6 @@
-// Command reader is a fast desktop PDF reader.
+// Command readify is a fast desktop PDF reader.
 //
-// Usage: reader [file.pdf]
+// Usage: readify [file.pdf]
 package main
 
 import (

@@ -50,6 +50,11 @@ type TextLayout struct {
 
 // TextLayout extracts the characters of page i with their boxes.
 func (d *Document) TextLayout(i int) (*TextLayout, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.inst == nil {
+		return nil, ErrClosed
+	}
 	if i < 0 || i >= len(d.sizes) {
 		return nil, fmt.Errorf("page %d out of range", i)
 	}
@@ -89,7 +94,7 @@ func (d *Document) TextLayout(i int) (*TextLayout, error) {
 	return l, nil
 }
 
-// pageTransform returns a function mapping page-space coordinates (PDF
+// pageTransform (call with d.mu held) returns a function mapping page-space coordinates (PDF
 // points, origin bottom-left, possibly offset or rotated) to normalized
 // coordinates of the rendered page (0..1, origin top-left). PDFium maps
 // three points to device space; the transform is affine, so that fixes it.

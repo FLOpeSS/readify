@@ -138,6 +138,7 @@ type menuRow struct {
 type libraryView struct {
 	a      *App
 	covers *coverCache
+	homeUI
 
 	loadedGen  uint64
 	dirty      bool      // reload now (user action)
@@ -162,14 +163,12 @@ type libraryView struct {
 	textHits    []*hitRow
 	searchError string
 
-	newCollEd   widget.Editor
-	addingColl  bool
-	btnAll      widget.Clickable
-	btnNewColl  widget.Clickable
-	btnAddDir   widget.Clickable
-	btnSort     [3]widget.Clickable
-	btnOpenFile widget.Clickable
-	btnTheme    widget.Clickable
+	newCollEd  widget.Editor
+	addingColl bool
+	btnAll     widget.Clickable
+	btnNewColl widget.Clickable
+	btnAddDir  widget.Clickable
+	btnSort    [3]widget.Clickable
 
 	grid    widget.List
 	side    widget.List
@@ -189,7 +188,7 @@ type libraryView struct {
 func newLibraryView(a *App) *libraryView {
 	v := &libraryView{
 		a:       a,
-		covers:  newCoverCache(a.w.Invalidate),
+		covers:  newCoverCache(a.invalidate),
 		cards:   map[int64]*card{},
 		missing: map[int64]bool{},
 		dirty:   true,
@@ -229,6 +228,7 @@ func (v *libraryView) reload() {
 	for _, d := range dirs {
 		v.folders = append(v.folders, folderRow{path: d})
 	}
+	v.reloadHome()
 	v.covers.retryMissing()
 	v.runSearch()
 	v.dirty = false
@@ -287,7 +287,7 @@ func (v *libraryView) chooseFolder() {
 		} else {
 			v.dirCh <- strings.TrimSpace(string(out))
 		}
-		v.a.w.Invalidate()
+		v.a.invalidate()
 	}()
 }
 
@@ -346,7 +346,7 @@ func (v *libraryView) update(gtx layout.Context) {
 	}
 
 	if v.btnAll.Clicked(gtx) {
-		v.coll = 0
+		v.coll, v.view = 0, viewAll
 		v.dirty = true
 	}
 	for i := range v.btnSort {
@@ -357,7 +357,7 @@ func (v *libraryView) update(gtx layout.Context) {
 	}
 	for _, r := range v.collRows {
 		if r.click.Clicked(gtx) {
-			v.coll = r.id
+			v.coll, v.view = r.id, viewCollection
 			v.dirty = true
 		}
 		if r.del.Clicked(gtx) {
@@ -400,12 +400,6 @@ func (v *libraryView) update(gtx layout.Context) {
 	if v.btnAddDir.Clicked(gtx) && !v.addingDir {
 		v.addingDir = true
 		v.chooseFolder()
-	}
-	if v.btnOpenFile.Clicked(gtx) {
-		a.chooseFile()
-	}
-	if v.btnTheme.Clicked(gtx) {
-		a.cycleTheme()
 	}
 
 	open := func(b library.Book, page int) {
@@ -503,294 +497,6 @@ func (v *libraryView) handleCardMenu(gtx layout.Context, id int64, c *card) {
 
 // ---------------------------------------------------------------- layout
 
-func (v *libraryView) Layout(gtx layout.Context, pal palette) layout.Dimensions {
-	v.update(gtx)
-	t := v.a.theme()
-	paint.Fill(gtx.Ops, t.Background())
-
-	dims := layout.Flex{}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return v.layoutSidebar(gtx, pal) }),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return v.layoutTopBar(gtx, pal) }),
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					if strings.TrimSpace(v.searchText) != "" {
-						return v.layoutResults(gtx, pal)
-					}
-					return v.layoutGrid(gtx, pal)
-				}),
-			)
-		}),
-	)
-	v.layoutMenu(gtx, pal)
-
-	// Track the pointer in window coordinates without stealing events,
-	// so the right-click menu opens where the click happened.
-	pass := pointer.PassOp{}.Push(gtx.Ops)
-	area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
-	event.Op(gtx.Ops, &v.tracker)
-	area.Pop()
-	pass.Pop()
-	return dims
-}
-
-func (v *libraryView) layoutSidebar(gtx layout.Context, pal palette) layout.Dimensions {
-	a := v.a
-	w := gtx.Dp(230)
-	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
-	size := image.Pt(w, gtx.Constraints.Max.Y)
-	paint.FillShape(gtx.Ops, pal.sidebar, clip.Rect{Max: size}.Op())
-	paint.FillShape(gtx.Ops, pal.hover, clip.Rect{Min: image.Pt(w-1, 0), Max: size}.Op())
-
-	type item = layout.Widget
-	var items []item
-	head := func(s string) item {
-		return func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: 18, Bottom: 6, Left: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				l := material.Caption(a.th, strings.ToUpper(s))
-				l.Color = pal.barMuted
-				return l.Layout(gtx)
-			})
-		}
-	}
-	items = append(items, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Top: 16, Left: 16, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			l := material.H6(a.th, appName)
-			l.Color = pal.barFg
-			return l.Layout(gtx)
-		})
-	})
-	items = append(items, head("Library"))
-	items = append(items, v.sideRow(&v.btnAll, nil, "All books", "", v.coll == 0, pal))
-	items = append(items, head("Collections"))
-	for i, c := range v.colls {
-		r := v.collRows[i]
-		items = append(items, v.sideRow(&r.click, &r.del, c.Name, fmt.Sprint(c.Count), v.coll == c.ID, pal))
-	}
-	if v.addingColl {
-		items = append(items, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: 16, Right: 12, Top: 4, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				e := material.Editor(a.th, &v.newCollEd, "Name, then Enter")
-				e.HintColor = pal.barMuted
-				return e.Layout(gtx)
-			})
-		})
-	} else {
-		items = append(items, v.sideRow(&v.btnNewColl, nil, "+ New collection", "", false, pal))
-	}
-	items = append(items, head("Folders"))
-	for i := range v.folders {
-		f := &v.folders[i]
-		items = append(items, v.sideRow(nil, &f.del, shortPath(f.path), "", false, pal))
-	}
-	items = append(items, v.sideRow(&v.btnAddDir, nil, "+ Add folder…", "", false, pal))
-
-	// librarian status
-	if st := a.lib.Status(); st.Busy {
-		items = append(items, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: 20, Left: 16, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				msg := st.Phase
-				if st.Total > 0 {
-					msg += fmt.Sprintf(" %d%%", 100*st.Done/st.Total)
-				}
-				if st.Current != "" {
-					msg += "\n" + st.Current
-				}
-				l := material.Caption(a.th, msg)
-				l.Color = pal.barMuted
-				l.MaxLines = 3
-				return l.Layout(gtx)
-			})
-		})
-	}
-
-	gtx.Constraints.Min = size
-	material.List(a.th, &v.side).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
-		return items[i](gtx)
-	})
-	return layout.Dimensions{Size: size}
-}
-
-// sideRow is a sidebar entry; click and del may be nil.
-func (v *libraryView) sideRow(click, del *widget.Clickable, label, count string, active bool, pal palette) layout.Widget {
-	a := v.a
-	return func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		row := func(gtx layout.Context) layout.Dimensions {
-			m := op.Record(gtx.Ops)
-			dims := layout.Inset{Top: 6, Bottom: 6, Left: 16, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						l := material.Body2(a.th, label)
-						l.MaxLines = 1
-						l.Color = pal.barFg
-						if active {
-							l.Color = pal.accent
-						}
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if count == "" {
-							return layout.Dimensions{}
-						}
-						l := material.Caption(a.th, count)
-						l.Color = pal.barMuted
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if del == nil {
-							return layout.Dimensions{}
-						}
-						return layout.Inset{Left: 6}.Layout(gtx, a.flatButton(del, "×", false, pal))
-					}),
-				)
-			})
-			call := m.Stop()
-			if active || (click != nil && click.Hovered()) {
-				paint.FillShape(gtx.Ops, pal.hover, clip.Rect{Max: dims.Size}.Op())
-			}
-			call.Add(gtx.Ops)
-			return dims
-		}
-		if click == nil {
-			return row(gtx)
-		}
-		return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			pointer.CursorPointer.Add(gtx.Ops)
-			return row(gtx)
-		})
-	}
-}
-
-func (v *libraryView) layoutTopBar(gtx layout.Context, pal palette) layout.Dimensions {
-	a := v.a
-	return layout.Inset{Top: 14, Bottom: 10, Left: 20, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(460))
-				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				m := op.Record(gtx.Ops)
-				dims := layout.Inset{Top: 8, Bottom: 8, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					e := material.Editor(a.th, &v.searchEd, "Search titles and the text of every book…")
-					e.HintColor = pal.barMuted
-					e.Color = pal.barFg
-					return e.Layout(gtx)
-				})
-				call := m.Stop()
-				paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
-				call.Add(gtx.Ops)
-				return dims
-			}),
-			layout.Rigid(layout.Spacer{Width: 12}.Layout),
-			layout.Rigid(a.flatButton(&v.btnSort[library.SortRecent], "Recent", v.sort == library.SortRecent, pal)),
-			layout.Rigid(a.flatButton(&v.btnSort[library.SortTitle], "Title", v.sort == library.SortTitle, pal)),
-			layout.Rigid(a.flatButton(&v.btnSort[library.SortAdded], "Added", v.sort == library.SortAdded, pal)),
-			layout.Rigid(layout.Spacer{Width: 8}.Layout),
-			layout.Rigid(a.flatButton(&v.btnTheme, a.theme().String(), false, pal)),
-			layout.Rigid(layout.Spacer{Width: 8}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				btn := material.Button(a.th, &v.btnOpenFile, "Open PDF…")
-				btn.Background = pal.accent
-				btn.Inset = layout.Inset{Top: 8, Bottom: 8, Left: 14, Right: 14}
-				return btn.Layout(gtx)
-			}),
-		)
-	})
-}
-
-const (
-	cardW   = 150 // dp
-	cardGap = 22  // dp
-)
-
-func (v *libraryView) columns(gtx layout.Context) int {
-	avail := gtx.Constraints.Max.X - gtx.Dp(40)
-	return max(1, (avail+gtx.Dp(cardGap))/gtx.Dp(cardW+cardGap))
-}
-
-func (v *libraryView) layoutGrid(gtx layout.Context, pal palette) layout.Dimensions {
-	a := v.a
-	if len(v.books) == 0 {
-		return layout.Inset{Top: 40, Left: 24, Right: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			msg := "Your library is empty.\n\nAdd a folder of books with “+ Add folder…” on the left, or open a single PDF."
-			if v.coll != 0 {
-				msg = "This collection is empty.\n\nRight-click a book in “All books” to add it here."
-			}
-			l := material.Body1(a.th, msg)
-			l.Color = pal.barMuted
-			return l.Layout(gtx)
-		})
-	}
-	return v.layoutCards(gtx, pal, v.books, &v.grid)
-}
-
-func (v *libraryView) layoutCards(gtx layout.Context, pal palette, books []library.Book, list *widget.List) layout.Dimensions {
-	cols := v.columns(gtx)
-	rows := (len(books) + cols - 1) / cols
-	return material.List(v.a.th, list).Layout(gtx, rows, func(gtx layout.Context, row int) layout.Dimensions {
-		return layout.Inset{Left: 20, Right: 20, Bottom: cardGap}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			var children []layout.FlexChild
-			for c := 0; c < cols; c++ {
-				i := row*cols + c
-				if c > 0 {
-					children = append(children, layout.Rigid(layout.Spacer{Width: cardGap}.Layout))
-				}
-				if i >= len(books) {
-					break
-				}
-				b := books[i]
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return v.layoutCard(gtx, pal, b)
-				}))
-			}
-			return layout.Flex{Alignment: layout.Start}.Layout(gtx, children...)
-		})
-	})
-}
-
-func (v *libraryView) layoutCard(gtx layout.Context, pal palette, b library.Book) layout.Dimensions {
-	a := v.a
-	c := v.card(b.ID)
-	w := gtx.Dp(cardW)
-	coverH := w * 3 / 2
-	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
-
-	return c.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		pointer.CursorPointer.Add(gtx.Ops)
-		dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return v.layoutCover(gtx, pal, b, image.Pt(w, coverH), c.click.Hovered())
-			}),
-			layout.Rigid(layout.Spacer{Height: 8}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				l := material.Body2(a.th, b.Title)
-				l.MaxLines = 2
-				l.Color = pal.barFg
-				return l.Layout(gtx)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				info := b.Author
-				if v.missing[b.ID] {
-					info = "File not found"
-				}
-				if info == "" {
-					return layout.Dimensions{}
-				}
-				l := material.Caption(a.th, info)
-				l.MaxLines = 1
-				l.Color = pal.barMuted
-				return l.Layout(gtx)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return v.layoutProgress(gtx, pal, b) }),
-		)
-		// right-click target covering the card
-		area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
-		event.Op(gtx.Ops, &c.menu)
-		area.Pop()
-		return dims
-	})
-}
-
 func (v *libraryView) layoutCover(gtx layout.Context, pal palette, b library.Book, size image.Point, hovered bool) layout.Dimensions {
 	r := gtx.Dp(4)
 	sh := gtx.Dp(3)
@@ -823,29 +529,6 @@ func (v *libraryView) layoutCover(gtx layout.Context, pal palette, b library.Boo
 		paint.Fill(gtx.Ops, color.NRGBA{A: 140})
 	}
 	return layout.Dimensions{Size: size}
-}
-
-func (v *libraryView) layoutProgress(gtx layout.Context, pal palette, b library.Book) layout.Dimensions {
-	st, ok := v.a.store.Book(b.Path)
-	if !ok || st.PageCount <= 0 {
-		return layout.Dimensions{}
-	}
-	frac := float64(st.Page+1) / float64(st.PageCount)
-	return layout.Inset{Top: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				w, h := gtx.Constraints.Max.X, gtx.Dp(3)
-				paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rect(0, 0, w, h), h/2).Op(gtx.Ops))
-				paint.FillShape(gtx.Ops, pal.accent, clip.UniformRRect(image.Rect(0, 0, int(float64(w)*frac), h), h/2).Op(gtx.Ops))
-				return layout.Dimensions{Size: image.Pt(w, h)}
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				l := material.Caption(v.a.th, fmt.Sprintf("  %d%%", int(frac*100+0.5)))
-				l.Color = pal.barMuted
-				return l.Layout(gtx)
-			}),
-		)
-	})
 }
 
 func (v *libraryView) layoutResults(gtx layout.Context, pal palette) layout.Dimensions {

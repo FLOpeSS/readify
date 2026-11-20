@@ -54,6 +54,15 @@ func instance() (pdfium.Pdfium, error) {
 
 // Document is an open PDF file. All methods are safe for concurrent use.
 type Document struct {
+	// mu makes each method one uninterrupted sequence of PDFium calls on
+	// this document. PDFium keeps only one page of a document loaded; a
+	// call that loads another page frees handles (links, …) that a
+	// multi-call sequence on the first page still uses. PDFium's own lock
+	// only serializes single calls, so without mu concurrent users of one
+	// document (rendering, text prefetch, link prefetch, reflow analysis)
+	// could use freed memory and crash later in FPDF_CloseDocument.
+	mu sync.Mutex
+
 	inst    pdfium.Pdfium
 	ref     references.FPDF_DOCUMENT
 	Path    string
@@ -62,6 +71,9 @@ type Document struct {
 	sizes   []Size
 	outline []OutlineItem
 }
+
+// ErrClosed is returned by methods called after Close.
+var ErrClosed = errors.New("document is closed")
 
 // ErrPassword is returned when the file is encrypted.
 var ErrPassword = errors.New("this PDF is password protected")
@@ -142,6 +154,11 @@ const maxSide = 8192
 // Render draws page i at the given resolution (dots per inch), restricted
 // to crop. The result is an opaque RGBA image with origin (0,0).
 func (d *Document) Render(i int, dpi float64, crop Crop) (*image.RGBA, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.inst == nil {
+		return nil, ErrClosed
+	}
 	if i < 0 || i >= len(d.sizes) {
 		return nil, fmt.Errorf("page %d out of range", i)
 	}
@@ -182,6 +199,11 @@ func (d *Document) Render(i int, dpi float64, crop Crop) (*image.RGBA, error) {
 // PageText returns the plain text of page i (empty for scanned pages
 // without a text layer).
 func (d *Document) PageText(i int) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.inst == nil {
+		return "", ErrClosed
+	}
 	if i < 0 || i >= len(d.sizes) {
 		return "", fmt.Errorf("page %d out of range", i)
 	}
@@ -196,7 +218,12 @@ func (d *Document) PageText(i int) (string, error) {
 
 // Close releases the document.
 func (d *Document) Close() {
-	if d == nil || d.inst == nil {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.inst == nil {
 		return
 	}
 	_, _ = d.inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: d.ref})

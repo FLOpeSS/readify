@@ -22,18 +22,15 @@ func (a *App) layoutSidebar(gtx layout.Context, pal palette) layout.Dimensions {
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 	size := image.Pt(w, gtx.Constraints.Max.Y)
 	paint.FillShape(gtx.Ops, pal.sidebar, clip.Rect{Max: size}.Op())
-	paint.FillShape(gtx.Ops, pal.hover, clip.Rect{Min: image.Pt(w-1, 0), Max: size}.Op())
+	paint.FillShape(gtx.Ops, pal.line, clip.Rect{Min: image.Pt(w-1, 0), Max: size}.Op())
 
 	a.updateBookSearch(gtx)
 
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: 8, Left: 8, Right: 8, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{}.Layout(gtx,
-					layout.Rigid(a.flatButton(&b.btnTabs[0], "Contents", b.tab == 0, pal)),
-					layout.Rigid(a.flatButton(&b.btnTabs[1], "Search", b.tab == 1, pal)),
-					layout.Rigid(a.flatButton(&b.btnTabs[2], "Notes", b.tab == 2, pal)),
-				)
+			return layout.Inset{Top: 12, Left: 12, Right: 12, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return a.segmented(gtx, b.btnTabs[:], []string{"Contents", "Search", "Notes"}, b.tab, true, pal)
 			})
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {

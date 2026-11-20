@@ -124,7 +124,7 @@ func (a *App) bookLang() string {
 // invalidate asks for a new frame (safe without a window, as in tests).
 func (a *App) invalidate() {
 	if a.w != nil {
-		a.w.Invalidate()
+		a.invalidate()
 	}
 }
 
@@ -145,7 +145,7 @@ func (a *App) openLink(l pdf.Link) {
 	go func() {
 		if err := exec.Command("xdg-open", l.URI).Run(); err != nil {
 			a.msgCh <- "Could not open the link: " + err.Error()
-			a.w.Invalidate()
+			a.invalidate()
 		}
 	}()
 }
@@ -704,7 +704,7 @@ func (a *App) layoutReadingBar(gtx layout.Context, pal palette) {
 		)
 	})
 	call := m.Stop()
-	at := image.Pt((gtx.Constraints.Max.X-dims.Size.X)/2, gtx.Constraints.Max.Y-dims.Size.Y-gtx.Dp(20))
+	at := image.Pt((gtx.Constraints.Max.X-dims.Size.X)/2, gtx.Constraints.Max.Y-dims.Size.Y-gtx.Dp(bottomBarH+16))
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	r := gtx.Dp(12)
 	paint.FillShape(gtx.Ops, color.NRGBA{A: 80}, clip.UniformRRect(image.Rectangle{Min: image.Pt(0, 3), Max: dims.Size.Add(image.Pt(0, 3))}, r).Op(gtx.Ops))

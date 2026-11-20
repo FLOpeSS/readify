@@ -24,33 +24,62 @@ func (d *Document) Links(i int) ([]Link, error) {
 	if i < 0 || i >= len(d.sizes) {
 		return nil, nil
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.inst == nil {
+		return nil, ErrClosed
+	}
 	page := requests.Page{ByIndex: &requests.PageByIndex{Document: d.ref, Index: i}}
 	toNorm, err := d.pageTransform(i)
 	if err != nil {
 		return nil, err
 	}
+	// Phase 1: everything that needs this page's link handles. Nothing in
+	// here may load another page (that would free the handles).
 	var out []Link
+	var dests []destLoc
 	pos := 0
 	for n := 0; n < 10000; n++ { // hard bound against malformed files
 		res, err := d.inst.FPDFLink_Enumerate(&requests.FPDFLink_Enumerate{Page: page, StartPos: pos})
 		if err != nil || res.Link == nil {
 			break
 		}
-		if l, ok := d.link(*res.Link, toNorm); ok {
+		if l, loc, ok := d.link(*res.Link, toNorm); ok {
 			out = append(out, l)
+			dests = append(dests, loc)
 		}
 		if res.NextStartPos == nil || *res.NextStartPos <= pos {
 			break
 		}
 		pos = *res.NextStartPos
 	}
+	// Phase 2: convert destination heights, which loads the target pages.
+	for k := range out {
+		loc := dests[k]
+		if out[k].Page < 0 || !loc.ok {
+			continue
+		}
+		if t, err := d.pageTransform(out[k].Page); err == nil {
+			if _, ny := t(loc.x, loc.y); ny >= 0 && ny <= 1 {
+				out[k].Y = ny
+			}
+		}
+	}
 	return out, nil
 }
 
-func (d *Document) link(ref references.FPDF_LINK, toNorm func(x, y float64) (float64, float64)) (Link, bool) {
+// destLoc is a link destination in the target page's coordinates.
+type destLoc struct {
+	x, y float64
+	ok   bool
+}
+
+// link reads one link. It only uses the current page's handles; the
+// destination height is returned in page space for the caller to convert.
+func (d *Document) link(ref references.FPDF_LINK, toNorm func(x, y float64) (float64, float64)) (Link, destLoc, bool) {
 	r, err := d.inst.FPDFLink_GetAnnotRect(&requests.FPDFLink_GetAnnotRect{Link: ref})
 	if err != nil || r.Rect == nil {
-		return Link{}, false
+		return Link{}, destLoc{}, false
 	}
 	x0, y0 := toNorm(float64(r.Rect.Left), float64(r.Rect.Top))
 	x1, y1 := toNorm(float64(r.Rect.Right), float64(r.Rect.Bottom))
@@ -59,7 +88,7 @@ func (d *Document) link(ref references.FPDF_LINK, toNorm func(x, y float64) (flo
 		Page: -1, Y: -1,
 	}
 	if l.Rect.Empty() {
-		return Link{}, false
+		return Link{}, destLoc{}, false
 	}
 
 	var dest *references.FPDF_DEST
@@ -69,11 +98,11 @@ func (d *Document) link(ref references.FPDF_LINK, toNorm func(x, y float64) (flo
 	if dest == nil {
 		act, err := d.inst.FPDFLink_GetAction(&requests.FPDFLink_GetAction{Link: ref})
 		if err != nil || act.Action == nil {
-			return Link{}, false
+			return Link{}, destLoc{}, false
 		}
 		typ, err := d.inst.FPDFAction_GetType(&requests.FPDFAction_GetType{Action: *act.Action})
 		if err != nil {
-			return Link{}, false
+			return Link{}, destLoc{}, false
 		}
 		switch typ.Type {
 		case enums.FPDF_ACTION_ACTION_GOTO:
@@ -83,33 +112,28 @@ func (d *Document) link(ref references.FPDF_LINK, toNorm func(x, y float64) (flo
 		case enums.FPDF_ACTION_ACTION_URI:
 			res, err := d.inst.FPDFAction_GetURIPath(&requests.FPDFAction_GetURIPath{Document: d.ref, Action: *act.Action})
 			if err != nil || res.URIPath == nil || *res.URIPath == "" {
-				return Link{}, false
+				return Link{}, destLoc{}, false
 			}
 			l.URI = *res.URIPath
-			return l, true
+			return l, destLoc{}, true
 		default:
-			return Link{}, false
+			return Link{}, destLoc{}, false
 		}
 	}
 	if dest == nil {
-		return Link{}, false
+		return Link{}, destLoc{}, false
 	}
 	idx, err := d.inst.FPDFDest_GetDestPageIndex(&requests.FPDFDest_GetDestPageIndex{Document: d.ref, Dest: *dest})
 	if err != nil || idx.Index < 0 || idx.Index >= len(d.sizes) {
-		return Link{}, false
+		return Link{}, destLoc{}, false
 	}
 	l.Page = idx.Index
+	var dl destLoc
 	if loc, err := d.inst.FPDFDest_GetLocationInPage(&requests.FPDFDest_GetLocationInPage{Dest: *dest}); err == nil && loc.Y != nil {
-		if t, err := d.pageTransform(l.Page); err == nil {
-			x := 0.0
-			if loc.X != nil {
-				x = float64(*loc.X)
-			}
-			_, ny := t(x, float64(*loc.Y))
-			if ny >= 0 && ny <= 1 {
-				l.Y = ny
-			}
+		dl = destLoc{y: float64(*loc.Y), ok: true}
+		if loc.X != nil {
+			dl.x = float64(*loc.X)
 		}
 	}
-	return l, true
+	return l, dl, true
 }

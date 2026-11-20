@@ -240,7 +240,7 @@ func (a *App) layoutOCRBanner(gtx layout.Context, pal palette) {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, append(children, buttons...)...)
 	})
 	call := m.Stop()
-	at := image.Pt((gtx.Constraints.Max.X-dims.Size.X)/2, gtx.Dp(12))
+	at := image.Pt((gtx.Constraints.Max.X-dims.Size.X)/2, gtx.Dp(topBarH+12))
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	r := gtx.Dp(10)
 	paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))

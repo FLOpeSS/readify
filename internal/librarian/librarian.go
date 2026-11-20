@@ -356,5 +356,25 @@ func BookTitle(meta, path string) string {
 	}
 	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	name = strings.NewReplacer("_", " ", "  ", " ").Replace(name)
-	return strings.TrimSpace(name)
+	return CleanTitle(name)
+}
+
+// CleanTitle removes file-name noise from a title, such as a trailing
+// " - PDF" or "(pdf)".
+func CleanTitle(t string) string {
+	t = strings.TrimSpace(t)
+	for {
+		low := strings.ToLower(t)
+		cut := ""
+		for _, suf := range []string{"(pdf)", "[pdf]", " pdf", "-pdf", "–pdf", "- pdf", "– pdf"} {
+			if strings.HasSuffix(low, suf) && len(t) > len(suf)+3 {
+				cut = suf
+				break
+			}
+		}
+		if cut == "" {
+			return t
+		}
+		t = strings.TrimRight(strings.TrimSpace(t[:len(t)-len(cut)]), " -–")
+	}
 }

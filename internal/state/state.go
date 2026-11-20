@@ -20,6 +20,8 @@ type BookState struct {
 	Reflow     bool      `json:"reflow,omitempty"`    // reading in reflow mode
 	ReflowAt   int       `json:"reflowAt,omitempty"`  // first visible reflow block
 	ReflowOff  int       `json:"reflowOff,omitempty"` // pixels scrolled into it
+	PaceSPP    float64   `json:"paceSpp,omitempty"`   // learned reading pace (seconds per page)
+	PaceN      int       `json:"paceN,omitempty"`     // samples behind it
 	PageCount  int       `json:"pageCount"`
 	Title      string    `json:"title"`
 	LastOpened time.Time `json:"lastOpened"`

@@ -3,14 +3,12 @@ package ui
 import (
 	"context"
 	"fmt"
-	"image"
 	"image/color"
 	"sync/atomic"
 
 	"gioui.org/font"
 	"gioui.org/io/key"
 	"gioui.org/layout"
-	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
@@ -18,6 +16,7 @@ import (
 	"gioui.org/widget/material"
 
 	"github.com/sneto/reader/internal/imgproc"
+	"github.com/sneto/reader/internal/pdf"
 	"github.com/sneto/reader/internal/reflow"
 )
 
@@ -36,7 +35,6 @@ type reflowUI struct {
 	lastOff  int
 	restore  *layout.Position // exact place to show once built (reopening a book)
 
-	btnSmaller, btnBigger, btnFont, btnSpacing, btnWidth widget.Clickable
 }
 
 const (
@@ -65,12 +63,6 @@ func (a *App) toggleReflow() {
 	v := b.viewer
 	if u.on {
 		u.on = false
-		if u.building {
-			// Not needed any more: stop analyzing pages.
-			u.cancel()
-			u.building = false
-			u.blocks = nil
-		}
 		if blk, ok := a.reflowTopBlock(); ok && len(blk.Spans) > 0 {
 			s := blk.Spans[0]
 			v.GoToPage(s.Page)
@@ -83,9 +75,10 @@ func (a *App) toggleReflow() {
 	u.on = true
 	u.target = v.CurrentPage()
 	u.list.Axis = layout.Vertical
-	if u.blocks == nil && !u.building {
+	switch {
+	case u.blocks == nil && !u.building:
 		a.buildReflow()
-	} else {
+	case !u.building:
 		a.reflowScrollTo(u.target)
 	}
 }
@@ -155,6 +148,18 @@ func (a *App) pollReflow() {
 	select {
 	case blocks := <-u.buildCh:
 		u.blocks, u.building = blocks, false
+		b := a.book
+		// The same analysis gives a table of contents to PDFs without one.
+		if len(b.doc.Outline()) == 0 {
+			b.generatedTOC = nil
+			for _, ch := range reflow.Outline(blocks) {
+				b.generatedTOC = append(b.generatedTOC, pdf.OutlineItem{Title: ch.Title, Page: ch.Page, Depth: ch.Depth})
+			}
+			b.tocClicks = make([]widget.Clickable, len(b.generatedTOC))
+		}
+		if !u.on {
+			return
+		}
 		if len(blocks) == 0 {
 			a.flash("This book has no text to reflow (is it a scan?).")
 			u.on = false
@@ -167,45 +172,6 @@ func (a *App) pollReflow() {
 		}
 		u.restore = nil
 	default:
-	}
-}
-
-func (a *App) handleReflowClicks(gtx layout.Context) {
-	u := &a.book.reflow
-	p := &a.prefs
-	changed := true
-	switch {
-	case u.btnSmaller.Clicked(gtx):
-		p.ReflowSize = max(12, p.ReflowSize-1)
-	case u.btnBigger.Clicked(gtx):
-		p.ReflowSize = min(40, p.ReflowSize+1)
-	case u.btnFont.Clicked(gtx):
-		p.ReflowSans = !p.ReflowSans
-	case u.btnSpacing.Clicked(gtx):
-		// 1.3 → 1.5 → 1.8 → 1.3
-		switch {
-		case p.ReflowLine < 1.4:
-			p.ReflowLine = 1.5
-		case p.ReflowLine < 1.7:
-			p.ReflowLine = 1.8
-		default:
-			p.ReflowLine = 1.3
-		}
-	case u.btnWidth.Clicked(gtx):
-		// narrow → medium → wide
-		switch {
-		case p.ReflowWidth < 600:
-			p.ReflowWidth = 680
-		case p.ReflowWidth < 800:
-			p.ReflowWidth = 900
-		default:
-			p.ReflowWidth = 540
-		}
-	default:
-		changed = false
-	}
-	if changed {
-		a.markDirty()
 	}
 }
 
@@ -258,7 +224,10 @@ func (a *App) layoutReflow(gtx layout.Context, pal palette) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		in := layout.Inset{Left: unit.Dp(float32(side) / gtx.Metric.PxPerDp), Right: unit.Dp(float32(side) / gtx.Metric.PxPerDp)}
 		if i == 0 {
-			in.Top = unit.Dp(p.ReflowSize * 2)
+			in.Top = unit.Dp(topBarH + p.ReflowSize*2)
+		}
+		if i == len(u.blocks)-1 {
+			in.Bottom = unit.Dp(bottomBarH + 24)
 		}
 		return in.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			sz := unit.Sp(p.ReflowSize)
@@ -294,40 +263,7 @@ func (a *App) layoutReflow(gtx layout.Context, pal palette) layout.Dimensions {
 		a.markDirty() // the exact reflow place is saved too
 	}
 
-	a.layoutReflowSettings(gtx, pal)
 	return layout.Dimensions{Size: size}
-}
-
-// layoutReflowSettings is the small floating text-settings bar.
-func (a *App) layoutReflowSettings(gtx layout.Context, pal palette) {
-	u := &a.book.reflow
-	p := a.prefs
-	fontLabel := "Serif"
-	if p.ReflowSans {
-		fontLabel = "Sans"
-	}
-	m := op.Record(gtx.Ops)
-	pg := gtx
-	pg.Constraints.Min = image.Point{}
-	dims := layout.UniformInset(4).Layout(pg, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(a.flatButton(&u.btnSmaller, "A−", false, pal)),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				l := material.Caption(a.th, fmt.Sprint(int(p.ReflowSize)))
-				l.Color = pal.barMuted
-				return l.Layout(gtx)
-			}),
-			layout.Rigid(a.flatButton(&u.btnBigger, "A+", false, pal)),
-			layout.Rigid(a.flatButton(&u.btnFont, fontLabel, false, pal)),
-			layout.Rigid(a.flatButton(&u.btnSpacing, fmt.Sprintf("Spacing %.1f", p.ReflowLine), false, pal)),
-			layout.Rigid(a.flatButton(&u.btnWidth, "Width", false, pal)),
-		)
-	})
-	call := m.Stop()
-	at := image.Pt(gtx.Constraints.Max.X-dims.Size.X-gtx.Dp(20), gtx.Dp(12))
-	defer op.Offset(at).Push(gtx.Ops).Pop()
-	paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
-	call.Add(gtx.Ops)
 }
 
 // reflowKey handles keys that behave differently in reflow mode. It

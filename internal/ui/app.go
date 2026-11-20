@@ -31,6 +31,7 @@ import (
 	"github.com/sneto/reader/internal/imgproc"
 	"github.com/sneto/reader/internal/librarian"
 	"github.com/sneto/reader/internal/library"
+	"github.com/sneto/reader/internal/pace"
 	"github.com/sneto/reader/internal/pdf"
 	"github.com/sneto/reader/internal/render"
 	"github.com/sneto/reader/internal/state"
@@ -39,7 +40,7 @@ import (
 const (
 	ctrlMod  = key.ModShortcut
 	shiftMod = key.ModShift
-	appName  = "Reader"
+	appName  = "readify"
 )
 
 // book is an open document and everything tied to it.
@@ -52,9 +53,13 @@ type book struct {
 	id      int64 // library ID
 	ann     annotUI
 	comfort comfortUI
-	ocr     ocrUI
-	reflow  reflowUI
-	bgWG    sync.WaitGroup // background work that reads the document
+	pace    pace.Tracker
+	// generatedTOC holds chapters detected from headings, for PDFs without
+	// a table of contents of their own.
+	generatedTOC []pdf.OutlineItem
+	ocr          ocrUI
+	reflow       reflowUI
+	bgWG         sync.WaitGroup // background work that reads the document
 
 	tab       int // sidebar: 0 contents, 1 search
 	btnTabs   [3]widget.Clickable
@@ -101,8 +106,9 @@ type App struct {
 	lastTitle  string
 
 	// widgets
-	btnOpen, btnTOC, btnZoomOut, btnZoomIn, btnFit, btnCrop, btnTheme, btnClose, btnBookmark, btnBack, btnListen, btnRuler, btnReflow widget.Clickable
-	pageEd                                                                                                                            widget.Editor
+	btnOpen widget.Clickable
+	chrome  chromeUI
+	pageEd  widget.Editor
 }
 
 // Run opens the window and blocks until it is closed.
@@ -113,9 +119,7 @@ func Run(initialPath string) error {
 		msgCh:  make(chan string, 4),
 	}
 	a.w.Option(app.Title(appName), app.Size(unit.Dp(1100), unit.Dp(900)), app.MinSize(unit.Dp(480), unit.Dp(360)))
-	a.th = material.NewTheme()
-	a.th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
-	a.th.TextSize = unit.Sp(14)
+	a.th = newTheme()
 	a.pageEd = widget.Editor{SingleLine: true, Submit: true, Alignment: text.End}
 
 	store, err := state.Load(state.DefaultPath())
@@ -133,7 +137,7 @@ func Run(initialPath string) error {
 		return fmt.Errorf("opening library: %w", err)
 	}
 	a.db = db
-	a.lib = librarian.New(db, a.w.Invalidate)
+	a.lib = librarian.New(db, a.invalidate)
 	a.libView = newLibraryView(a)
 	a.importOldRecent()
 
@@ -159,12 +163,22 @@ func Run(initialPath string) error {
 	}
 }
 
+// newTheme is the widget theme: the UI font (Inter, falling back to the
+// system's sans-serif and the bundled Go fonts) at 14sp.
+func newTheme() *material.Theme {
+	th := material.NewTheme()
+	th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
+	th.TextSize = unit.Sp(14)
+	th.Face = uiFace
+	return th
+}
+
 func (a *App) theme() imgproc.Theme { return imgproc.Theme(a.prefs.Theme) }
 
 func (a *App) flash(msg string) {
 	a.errMsg = msg
 	a.errUntil = time.Now().Add(6 * time.Second)
-	a.w.Invalidate()
+	a.invalidate()
 }
 
 // ---------------------------------------------------------------- books
@@ -219,12 +233,12 @@ func (a *App) openAt(path string, page int) {
 	b := &book{doc: doc, title: librarian.BookTitle(doc.Title, path)}
 	if lb, err := a.lib.AddOpen(path, doc); err == nil {
 		b.id = lb.ID
-		b.title = lb.Title
+		b.title = librarian.CleanTitle(lb.Title)
 		_ = a.db.TouchOpened(lb.ID, time.Now())
 	} else {
 		log.Printf("library: %v", err)
 	}
-	b.r = render.New(doc, style, a.w.Invalidate)
+	b.r = render.New(doc, style, a.invalidate)
 	b.viewer = NewViewer(doc, b.r)
 	b.viewer.SetPosition(saved.Page, saved.Offset)
 	if page >= 0 {
@@ -240,14 +254,20 @@ func (a *App) openAt(path string, page int) {
 	b.ann.notesList.Axis = layout.Vertical
 	b.ann.exportCh = make(chan string, 1)
 	b.tocClicks = make([]widget.Clickable, len(doc.Outline()))
+	b.pace.Restore(pace.State{SecondsPerPage: saved.PaceSPP, Samples: saved.PaceN})
 
 	b.cropCh = make(chan [2]pdf.Crop, 1)
 	go func(ch chan<- [2]pdf.Crop) {
 		ch <- render.AnalyzeMargins(doc)
-		a.w.Invalidate()
+		a.invalidate()
 	}(b.cropCh)
 
 	a.book = b
+	a.chrome.lastMove = time.Now() // show the bars at first; they fade once reading
+	a.chrome.pointerY = -1         // pointer position unknown until it moves
+	a.reflowDefaults()
+	b.reflow.list.Axis = layout.Vertical
+	a.buildReflow() // also finds chapters for books without a table of contents
 	if saved.Reflow {
 		a.toggleReflow() // reopen in reflow mode, at the saved place
 		b.reflow.restore = &layout.Position{First: saved.ReflowAt, Offset: saved.ReflowOff}
@@ -288,6 +308,7 @@ func (a *App) closeBook() {
 		b.doc.Close()
 	}(a.book)
 	a.book = nil
+	a.chrome.panel, a.chrome.help = panelNone, false
 	a.libView.dirty = true
 }
 
@@ -342,6 +363,8 @@ func (a *App) saveNow() {
 			Crop:       b.r.Style().Crop,
 			Reflow:     b.reflow.on,
 			ReflowAt:   b.reflow.list.Position.First,
+			PaceSPP:    b.pace.State().SecondsPerPage,
+			PaceN:      b.pace.State().Samples,
 			ReflowOff:  b.reflow.list.Position.Offset,
 			PageCount:  b.doc.PageCount(),
 			Title:      b.title,
@@ -371,7 +394,7 @@ func (a *App) chooseFile() {
 			path = "" // cancelled
 		}
 		a.openCh <- path
-		a.w.Invalidate()
+		a.invalidate()
 	}()
 }
 
@@ -388,21 +411,6 @@ func (a *App) setStyle(f func(*render.Style)) {
 }
 
 // ---------------------------------------------------------------- frame
-
-type palette struct {
-	bar, barFg, barMuted, accent, sidebar, hover color.NRGBA
-}
-
-func (a *App) palette() palette {
-	switch a.theme() {
-	case imgproc.ThemeDark:
-		return palette{rgb(0x1e1e1e), rgb(0xdddddd), rgb(0x8a8a8a), rgb(0x6ea8fe), rgb(0x191919), color.NRGBA{255, 255, 255, 22}}
-	case imgproc.ThemeSepia:
-		return palette{rgb(0xefe6d2), rgb(0x3b2e1e), rgb(0x8a7a62), rgb(0x9c5b1e), rgb(0xe8dec8), color.NRGBA{60, 40, 10, 22}}
-	default:
-		return palette{rgb(0xf7f7f7), rgb(0x222222), rgb(0x777777), rgb(0x2f6fdb), rgb(0xf0f0f0), color.NRGBA{0, 0, 0, 18}}
-	}
-}
 
 func (a *App) frame(gtx layout.Context) {
 	// Results from background work.
@@ -447,41 +455,16 @@ func (a *App) frame(gtx layout.Context) {
 	}
 	if title != a.lastTitle {
 		a.lastTitle = title
-		a.w.Option(app.Title(title))
+		if a.w != nil {
+			a.w.Option(app.Title(title))
+		}
 	}
 
 	if a.book == nil {
 		a.libView.Layout(gtx, pal)
 	} else {
-		layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.layoutToolbar(gtx, pal) }),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if !a.prefs.TOCOpen {
-							return layout.Dimensions{}
-						}
-						return a.layoutSidebar(gtx, pal)
-					}),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						if a.book.reflow.on {
-							dims := a.layoutReflow(gtx, pal)
-							a.layoutOCRBanner(gtx, pal)
-							a.layoutReadingBar(gtx, pal)
-							return dims
-						}
-						t := a.theme()
-						dims := a.book.viewer.Layout(gtx, t.Background(), t.Paper(), pal.accent)
-						a.layoutOCRBanner(gtx, pal)
-						a.layoutAnnotOverlays(gtx, pal)
-						a.layoutLinkPreview(gtx, pal)
-						a.layoutReadingBar(gtx, pal)
-						a.layoutDefinition(gtx, pal)
-						return dims
-					}),
-				)
-			}),
-		)
+		a.layoutReader(gtx, pal)
+		a.book.pace.Observe(a.book.viewer.CurrentPage(), gtx.Now)
 		if a.book.viewer.TakeMoved() {
 			a.markDirty()
 		}
@@ -506,6 +489,7 @@ func (a *App) handleKeys(gtx layout.Context) {
 		key.Filter{Name: "W", Required: ctrlMod},
 		key.Filter{Name: key.NameF11},
 		key.Filter{Name: key.NameEscape},
+		key.Filter{Name: "?", Optional: shiftMod},
 	}
 	if a.book != nil {
 		filters = append(filters,
@@ -561,6 +545,10 @@ func (a *App) handleKeys(gtx layout.Context) {
 			a.closeBook()
 		case e.Name == key.NameF11:
 			a.toggleFullscreen()
+		case e.Name == key.NameEscape && (a.chrome.help || a.chrome.panel != panelNone):
+			a.chrome.help, a.chrome.panel = false, panelNone
+		case e.Name == "?" && a.book != nil && !a.editorFocused(gtx):
+			a.chrome.help = !a.chrome.help
 		case e.Name == key.NameEscape:
 			if b := a.book; b != nil && b.comfort.defWord != "" {
 				a.closeDefinition()
@@ -673,14 +661,7 @@ func (a *App) editorFocused(gtx layout.Context) bool {
 	return b != nil && (gtx.Focused(&b.searchEd) || gtx.Focused(&b.ann.noteEd))
 }
 
-func (a *App) cycleTheme() {
-	a.prefs.Theme = int(a.theme().Next())
-	if a.book != nil {
-		a.setStyle(func(s *render.Style) { s.Theme = a.theme() })
-		a.loadAnnots() // highlight colors depend on the theme
-	}
-	a.markDirty()
-}
+func (a *App) cycleTheme() { a.setTheme(a.theme().Next()) }
 
 func (a *App) toggleFullscreen() {
 	a.fullscreen = !a.fullscreen
@@ -699,34 +680,11 @@ func (a *App) handleClicks(gtx layout.Context) {
 	}
 	if b := a.book; b != nil {
 		v := b.viewer
-		if a.btnClose.Clicked(gtx) {
-			a.closeBook()
-			return
-		}
-		if a.btnTOC.Clicked(gtx) {
-			a.prefs.TOCOpen = !a.prefs.TOCOpen
-			a.markDirty()
+		if a.handleChromeClicks(gtx) {
 			refocus = true
-		}
-		if a.btnZoomIn.Clicked(gtx) {
-			v.ZoomBy(1.15)
-			refocus = true
-		}
-		if a.btnZoomOut.Clicked(gtx) {
-			v.ZoomBy(1 / 1.15)
-			refocus = true
-		}
-		if a.btnFit.Clicked(gtx) {
-			v.SetFitWidth()
-			refocus = true
-		}
-		if a.btnCrop.Clicked(gtx) {
-			a.setStyle(func(s *render.Style) { s.Crop = !s.Crop })
-			refocus = true
-		}
-		if a.btnTheme.Clicked(gtx) {
-			a.cycleTheme()
-			refocus = true
+			if a.book == nil {
+				return // the book was closed
+			}
 		}
 		for i := range b.btnTabs {
 			if b.btnTabs[i].Clicked(gtx) {
@@ -738,11 +696,6 @@ func (a *App) handleClicks(gtx layout.Context) {
 		}
 		a.handleOCRClicks(gtx)
 		a.pollReflow()
-		a.handleReflowClicks(gtx)
-		if a.btnReflow.Clicked(gtx) {
-			a.toggleReflow()
-			refocus = true
-		}
 		a.pollReading()
 		a.pollDefinition()
 		a.handleViewerEvents()
@@ -754,22 +707,6 @@ func (a *App) handleClicks(gtx layout.Context) {
 			}
 			b.ann.popup = popupNone
 		}
-		if a.btnBack.Clicked(gtx) {
-			v.Back()
-			refocus = true
-		}
-		if a.btnListen.Clicked(gtx) {
-			a.toggleReading()
-			refocus = true
-		}
-		if a.btnRuler.Clicked(gtx) {
-			v.Ruler = !v.Ruler
-			refocus = true
-		}
-		if a.btnBookmark.Clicked(gtx) {
-			a.toggleBookmark()
-			refocus = true
-		}
 		for _, h := range b.hits {
 			if h.click.Clicked(gtx) {
 				a.goToPage(h.hit.Page)
@@ -778,7 +715,7 @@ func (a *App) handleClicks(gtx layout.Context) {
 		}
 		for i := range b.tocClicks {
 			if b.tocClicks[i].Clicked(gtx) {
-				if p := b.doc.Outline()[i].Page; p >= 0 {
+				if p := b.contents()[i].Page; p >= 0 {
 					a.goToPage(p)
 				}
 				refocus = true
@@ -806,137 +743,19 @@ func (a *App) handleClicks(gtx layout.Context) {
 
 // ---------------------------------------------------------------- layout
 
-func (a *App) layoutToolbar(gtx layout.Context, pal palette) layout.Dimensions {
-	b := a.book
-	v := b.viewer
-	h := gtx.Dp(44)
-	gtx.Constraints.Min.Y, gtx.Constraints.Max.Y = h, h
-	paint.FillShape(gtx.Ops, pal.bar, clip.Rect{Max: image.Pt(gtx.Constraints.Max.X, h)}.Op())
-	paint.FillShape(gtx.Ops, pal.hover, clip.Rect{Min: image.Pt(0, h-1), Max: image.Pt(gtx.Constraints.Max.X, h)}.Op())
-
-	if !gtx.Focused(&a.pageEd) {
-		cur := strconv.Itoa(v.CurrentPage() + 1)
-		if a.pageEd.Text() != cur {
-			a.pageEd.SetText(cur)
-		}
-	}
-	gtx.Constraints.Min.X = gtx.Constraints.Max.X
-	return layout.Inset{Left: 6, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		// Flex hands its minimum height to every child, which would stretch
-		// labels to the full bar height and pin their text to the top.
-		// Lay the row out at natural height and center it vertically.
-		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return a.toolbarRow(gtx, pal)
-		})
-	})
-}
-
-func (a *App) toolbarRow(gtx layout.Context, pal palette) layout.Dimensions {
-	b := a.book
-	v := b.viewer
-	st := b.r.Style()
-	sp := layout.Rigid(layout.Spacer{Width: 4}.Layout)
-	sep := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Left: 6, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			sz := image.Pt(1, gtx.Dp(22))
-			paint.FillShape(gtx.Ops, pal.barMuted, clip.Rect{Max: sz}.Op())
-			return layout.Dimensions{Size: sz}
-		})
-	})
-	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-		layout.Rigid(a.flatButton(&a.btnClose, "‹ Books", false, pal)),
-		sp,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if len(v.back) == 0 {
-				return layout.Dimensions{}
-			}
-			return a.flatButton(&a.btnBack, "← Back", false, pal)(gtx)
-		}),
-		layout.Rigid(a.flatButton(&a.btnOpen, "Open", false, pal)),
-		sp,
-		layout.Rigid(a.flatButton(&a.btnTOC, "Contents", a.prefs.TOCOpen, pal)),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				l := material.Body2(a.th, b.title)
-				l.MaxLines = 1
-				l.Color = pal.barMuted
-				l.Alignment = text.Middle
-				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				return l.Layout(gtx)
-			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(44), gtx.Dp(44)
-			gtx.Constraints.Min.Y = 0
-			e := material.Editor(a.th, &a.pageEd, "")
-			e.TextSize = unit.Sp(14)
-			return e.Layout(gtx)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			l := material.Body2(a.th, fmt.Sprintf(" / %d", b.doc.PageCount()))
-			l.Color = pal.barMuted
-			return l.Layout(gtx)
-		}),
-		sep,
-		a.pageOnly(a.flatButton(&a.btnZoomOut, "−", false, pal)),
-		a.pageOnly(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Dp(48)
-			l := material.Body2(a.th, fmt.Sprintf("%d%%", int(v.EffectiveZoom()*100+0.5)))
-			l.Alignment = text.Middle
-			return l.Layout(gtx)
-		}),
-		a.pageOnly(a.flatButton(&a.btnZoomIn, "+", false, pal)),
-		sp,
-		a.pageOnly(a.flatButton(&a.btnFit, "Fit", v.FitWidth, pal)),
-		sep,
-		layout.Rigid(a.flatButton(&a.btnReflow, "Reflow", b.reflow.on, pal)),
-		layout.Rigid(a.flatButton(&a.btnListen, "Listen", b.comfort.narr != nil && b.comfort.narr.Playing(), pal)),
-		a.pageOnly(a.flatButton(&a.btnRuler, "Ruler", v.Ruler, pal)),
-		layout.Rigid(a.flatButton(&a.btnBookmark, "Bookmark", a.pageBookmarked(), pal)),
-		sp,
-		a.pageOnly(a.flatButton(&a.btnCrop, "Crop", st.Crop, pal)),
-		sp,
-		layout.Rigid(a.flatButton(&a.btnTheme, a.theme().String(), false, pal)),
-	)
-}
-
-// flatButton is a compact text button; active ones are highlighted.
-func (a *App) flatButton(c *widget.Clickable, label string, active bool, pal palette) layout.Widget {
-	return func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min = image.Point{} // size to content so the toolbar can center it
-		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			m := op.Record(gtx.Ops)
-			dims := layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				l := material.Body2(a.th, label)
-				if active {
-					l.Color = pal.accent
-				}
-				return l.Layout(gtx)
-			})
-			call := m.Stop()
-			if c.Hovered() || active {
-				paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(6)).Op(gtx.Ops))
-			}
-			pointer.CursorPointer.Add(gtx.Ops)
-			call.Add(gtx.Ops)
-			return dims
-		})
-	}
-}
-
 func (a *App) layoutTOC(gtx layout.Context, pal palette) layout.Dimensions { // body of the Contents tab
 	b := a.book
 	w := gtx.Dp(290)
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 	size := image.Pt(w, gtx.Constraints.Max.Y)
-	paint.FillShape(gtx.Ops, pal.sidebar, clip.Rect{Max: size}.Op())
-	paint.FillShape(gtx.Ops, pal.hover, clip.Rect{Min: image.Pt(w-1, 0), Max: size}.Op())
-
-	items := b.doc.Outline()
+	items := b.contents()
 	if len(items) == 0 {
 		layout.UniformInset(16).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			l := material.Body2(a.th, "This PDF has no table of contents.")
+			msg := "Looking for chapters…"
+			if !b.reflow.building {
+				msg = "No chapters found. This PDF has no table of contents, and no chapter headings were detected."
+			}
+			l := material.Body2(a.th, msg)
 			l.Color = pal.barMuted
 			return l.Layout(gtx)
 		})
@@ -951,43 +770,70 @@ func (a *App) layoutTOC(gtx layout.Context, pal palette) layout.Dimensions { // 
 		}
 	}
 	gtx.Constraints.Min = size
-	material.List(a.th, &b.tocList).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
-		it := items[i]
-		c := &b.tocClicks[i]
-		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			m := op.Record(gtx.Ops)
-			dims := layout.Inset{Top: 5, Bottom: 5, Left: unit.Dp(12 + 14*min(it.Depth, 6)), Right: 10}.Layout(gtx,
-				func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{}.Layout(gtx,
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							l := material.Body2(a.th, it.Title)
-							l.MaxLines = 2
-							if i == active {
-								l.Color = pal.accent
-							}
-							return l.Layout(gtx)
-						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if it.Page < 0 {
-								return layout.Dimensions{}
-							}
-							l := material.Caption(a.th, "  "+strconv.Itoa(it.Page+1))
-							l.Color = pal.barMuted
-							return l.Layout(gtx)
-						}),
-					)
-				})
-			call := m.Stop()
-			if c.Hovered() || i == active {
-				paint.FillShape(gtx.Ops, pal.hover, clip.Rect{Max: dims.Size}.Op())
+	generated := len(b.doc.Outline()) == 0
+	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if !generated {
+				return layout.Dimensions{}
 			}
-			pointer.CursorPointer.Add(gtx.Ops)
-			call.Add(gtx.Ops)
-			return dims
+			return layout.Inset{Left: 18, Right: 12, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				l := material.Caption(a.th, "Chapters detected from headings")
+				l.Color = pal.barMuted
+				return l.Layout(gtx)
+			})
+		}),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return a.layoutTOCList(gtx, pal, items, active) }),
+	)
+	return layout.Dimensions{Size: size}
+}
+
+func (a *App) layoutTOCList(gtx layout.Context, pal palette, items []pdf.OutlineItem, active int) layout.Dimensions {
+	b := a.book
+	return material.List(a.th, &b.tocList).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
+		it := items[i]
+		if i >= len(b.tocClicks) {
+			return layout.Dimensions{}
+		}
+		c := &b.tocClicks[i]
+		return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				m := op.Record(gtx.Ops)
+				dims := layout.Inset{Top: 5, Bottom: 5, Left: unit.Dp(12 + 14*min(it.Depth, 6)), Right: 10}.Layout(gtx,
+					func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{}.Layout(gtx,
+							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+								l := material.Body2(a.th, it.Title)
+								l.MaxLines = 2
+								if i == active {
+									l.Color = pal.accent
+								}
+								return l.Layout(gtx)
+							}),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								if it.Page < 0 {
+									return layout.Dimensions{}
+								}
+								l := material.Caption(a.th, "  "+strconv.Itoa(it.Page+1))
+								l.Color = pal.barMuted
+								return l.Layout(gtx)
+							}),
+						)
+					})
+				call := m.Stop()
+				r := gtx.Dp(8)
+				switch {
+				case i == active:
+					paint.FillShape(gtx.Ops, pal.accentSoft, clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))
+				case c.Hovered():
+					paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))
+				}
+				pointer.CursorPointer.Add(gtx.Ops)
+				call.Add(gtx.Ops)
+				return dims
+			})
 		})
 	})
-	return layout.Dimensions{Size: size}
 }
 
 func (a *App) layoutFlash(gtx layout.Context, pal palette) {

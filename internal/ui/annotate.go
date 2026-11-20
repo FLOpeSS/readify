@@ -87,6 +87,7 @@ type annotUI struct {
 	btnExport widget.Clickable
 	exportCh  chan string
 	exporting bool
+	exportNow bool // export requested from the menu
 }
 
 type annotRow struct {
@@ -334,7 +335,8 @@ func (a *App) handleAnnotClicks(gtx layout.Context) {
 		}
 	default:
 	}
-	if u.btnExport.Clicked(gtx) && !u.exporting && len(u.annots) > 0 {
+	if (u.btnExport.Clicked(gtx) || u.exportNow) && !u.exporting && len(u.annots) > 0 {
+		u.exportNow = false
 		u.exporting = true
 		name := strings.Map(func(r rune) rune {
 			if strings.ContainsRune(`/\:*?"<>|`, r) {
@@ -352,7 +354,7 @@ func (a *App) handleAnnotClicks(gtx layout.Context) {
 			} else {
 				ch <- strings.TrimSpace(string(out))
 			}
-			a.w.Invalidate()
+			a.invalidate()
 		}(u.exportCh)
 	}
 }

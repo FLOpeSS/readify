@@ -59,8 +59,12 @@ type Viewer struct {
 	bar        struct{} // tag for scrollbar events
 
 	pendingZoom *zoomReq
-	panning     bool // the current drag pans (otherwise it selects text)
-	primary     bool // the current press is the primary (left) button
+
+	// PadTop/PadBottom (px) keep the first and last page clear of the
+	// reader's top and bottom bars, which are drawn over the pages.
+	PadTop, PadBottom int
+	panning           bool // the current drag pans (otherwise it selects text)
+	primary           bool // the current press is the primary (left) button
 
 	textSel
 	extras
@@ -166,7 +170,7 @@ func (v *Viewer) computeLayout(gtx layout.Context, st render.Style) {
 	}
 	v.pxPerPt = v.Zoom * pxPerPtAt1
 
-	y := v.gap
+	y := v.gap + float64(v.PadTop)
 	for i := 0; i < n; i++ {
 		s := v.effSize(i, st)
 		v.tops[i] = y
@@ -175,7 +179,7 @@ func (v *Viewer) computeLayout(gtx layout.Context, st render.Style) {
 		v.heights[i] = math.Max(1, math.Round(s.H*v.pxPerPt))
 		y += v.heights[i] + v.gap
 	}
-	v.total = y
+	v.total = y + float64(v.PadBottom)
 	v.contentW = maxW*v.pxPerPt + 2*v.gap
 	v.clampX()
 }
