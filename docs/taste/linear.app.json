@@ -1,0 +1,62 @@
+{
+  "source": "https://linear.app",
+  "tokens": {
+    "spacing": { "scale": [2, 4, 6, 8, 12, 24, 72, 224], "base_unit": 4 },
+    "typography": {
+      "families": ["Inter Variable", "Berkeley Mono"],
+      "scale": [
+        { "role": "hero", "size": "64px", "weight": "510", "family": "Inter Variable", "letter_spacing": "-1.408px" },
+        { "role": "h2", "size": "48px", "weight": "510", "family": "Inter Variable", "letter_spacing": "-1.056px" },
+        { "role": "lead", "size": "24px", "weight": "400", "family": "Inter Variable" },
+        { "role": "ui", "size": "14px", "weight": "400", "family": "Inter Variable" },
+        { "role": "ui-small", "size": "13px", "weight": "510", "family": "Inter Variable" },
+        { "role": "meta", "size": "12px", "weight": "400", "family": "Inter Variable" },
+        { "role": "code", "size": "13px", "weight": "400", "family": "Berkeley Mono" }
+      ]
+    },
+    "colors": [
+      { "role": "page-background", "value": "#08090A" },
+      { "role": "panel", "value": "#0F1011" },
+      { "role": "text-1 (headlines)", "value": "#F7F8F8" },
+      { "role": "text-2", "value": "#E2E4E7" },
+      { "role": "text-3", "value": "#D0D6E0" },
+      { "role": "text-4 (secondary, most used)", "value": "#8A8F98" },
+      { "role": "text-5 (tertiary)", "value": "#62666D" },
+      { "role": "hairline", "value": "rgba(255,255,255,0.05–0.08)" }
+    ],
+    "radius": ["4px", "6px", "8px", "12px", "9999px"],
+    "shadows": ["0 0 0 1px rgba(0,0,0,0.2)", "inset 0 0 0 0.5px rgba(255,255,255,0.08)", "0 2px 32px rgba(0,0,0,0.25)"],
+    "image_ratios": [{ "usage": "product frame", "ratio": "~1.9:1 (232px sidebar + 1072px content)" }],
+    "grid": { "max_width": "~1280px", "columns": 2, "gutter": "0 (sidebar | content frame)" }
+  },
+  "taste": [
+    {
+      "name": "Importance by gray tone, not by size",
+      "trigger": "When a dense tool screen must show many items of different importance",
+      "decision": "Chose five gray tones (#F7F8F8 → #62666D) at nearly one size (12–15px) over a ladder of font sizes",
+      "reason": "Because in a list you scan, secondary facts should fade back without getting smaller and harder to read",
+      "evidence": ["12/13/14/15px = 564 of ~620 sized nodes", "#8A8F98 is the most used text color (182)", "in-between weights 510 and 590 instead of 600/700"]
+    },
+    {
+      "name": "No brand color in the chrome",
+      "trigger": "When styling navigation and calls to action",
+      "decision": "Chose one white pill ('Sign up') as the only filled control and gray links over a colored brand button and colored links",
+      "reason": "Because color in a work tool is reserved for state (priority, status) and must stay meaningful there",
+      "evidence": ["nav links #8A8F98 13–14px", "only filled control: #F7F8F8 pill, radius 9999px", "color appears only inside product UI: status yellow, label pink"]
+    },
+    {
+      "name": "Hairlines instead of borders and drop shadows",
+      "trigger": "When separating panels on a near-black page",
+      "decision": "Chose 0.5–1px translucent rings (rgba(255,255,255,.05–.08)) over solid gray borders, keeping one large 32px shadow for the floating app frame",
+      "reason": "Because a translucent edge matches any surface it sits on, so stacked panels never show mismatched gray lines",
+      "evidence": ["inset 0 0 0 .5px rgba(255,255,255,.08)", "0 0 0 1px rgba(0,0,0,.2) as a border", "0 2px 32px rgba(0,0,0,.25) only on the product frame"]
+    },
+    {
+      "name": "Feedback faster than the hand",
+      "trigger": "When animating hover and state changes",
+      "decision": "Chose 100–160ms color/background/border fades with ease-out-quad over 300ms+ transforms",
+      "reason": "Because hover feedback that trails the cursor makes a fast tool feel slow; a fade that short reads as instant but not abrupt",
+      "evidence": ["transition 0.1s / 0.16s cubic-bezier(0.25,0.46,0.45,0.94)", "only color, background, border animate", "prefers-reduced-motion and :focus-visible present"]
+    }
+  ]
+}

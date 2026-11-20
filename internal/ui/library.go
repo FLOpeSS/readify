@@ -703,9 +703,7 @@ func layoutHitRow(gtx layout.Context, a *App, pal palette, h *hitRow, showTitle 
 				)
 			})
 			call := m.Stop()
-			if h.click.Hovered() {
-				paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(6)).Op(gtx.Ops))
-			}
+			a.hoverFill(gtx, &h.click, image.Rectangle{Max: dims.Size}, gtx.Dp(6), pal)
 			call.Add(gtx.Ops)
 			return dims
 		})
@@ -857,9 +855,7 @@ func (v *libraryView) menuItem(c *widget.Clickable, label string, pal palette) l
 				return l.Layout(gtx)
 			})
 			call := m.Stop()
-			if c.Hovered() {
-				paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(5)).Op(gtx.Ops))
-			}
+			a.hoverFill(gtx, c, image.Rectangle{Max: dims.Size}, gtx.Dp(5), pal)
 			pointer.CursorPointer.Add(gtx.Ops)
 			call.Add(gtx.Ops)
 			return dims

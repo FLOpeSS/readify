@@ -10,7 +10,9 @@ import (
 	"gioui.org/f32"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/widget"
 )
 
 // Motion: popovers fade in while growing slightly from the point they
@@ -70,4 +72,71 @@ func desktopAnimations() bool {
 		return true
 	}
 	return strings.TrimSpace(string(out)) != "false"
+}
+
+// Hover feedback fades in and out quickly (Linear: 100–160 ms on color
+// only): fast enough to feel instant, slow enough not to flicker when
+// the pointer crosses a row of buttons.
+
+const hoverDur = 110 * time.Millisecond
+
+type fadeState struct {
+	v         float32
+	last      time.Time
+	animating bool
+}
+
+// hoverAmount returns how far c's hover highlight is faded in (0..1).
+func (a *App) hoverAmount(gtx layout.Context, c *widget.Clickable) float32 {
+	on := c.Hovered()
+	if a.noMotion {
+		if on {
+			return 1
+		}
+		return 0
+	}
+	s := a.fades[c]
+	if s == nil {
+		if !on {
+			return 0
+		}
+		if a.fades == nil {
+			a.fades = map[*widget.Clickable]*fadeState{}
+		}
+		s = &fadeState{}
+		a.fades[c] = s
+	}
+	target := float32(0)
+	if on {
+		target = 1
+	}
+	if s.v == target {
+		s.animating = false
+		return s.v
+	}
+	if !s.animating { // starts now; the time since the last change doesn't count
+		s.animating, s.last = true, gtx.Now
+	}
+	step := float32(gtx.Now.Sub(s.last)) / float32(hoverDur)
+	s.last = gtx.Now
+	if target > s.v {
+		s.v = min(target, s.v+step)
+	} else {
+		s.v = max(target, s.v-step)
+	}
+	if s.v != target {
+		gtx.Execute(op.InvalidateCmd{})
+	}
+	return 1 - (1-s.v)*(1-s.v) // ease-out
+}
+
+// hoverFill paints c's hover highlight over rect, faded by hoverAmount.
+func (a *App) hoverFill(gtx layout.Context, c *widget.Clickable, rect image.Rectangle, radius int, pal palette) {
+	f := a.hoverAmount(gtx, c)
+	if f <= 0 {
+		return
+	}
+	col := pal.hover
+	col.A = uint8(float32(col.A)*f + 0.5)
+	paint.FillShape(gtx.Ops, col, clip.UniformRRect(rect, radius).Op(gtx.Ops))
 }

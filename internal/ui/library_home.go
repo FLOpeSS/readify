@@ -468,9 +468,6 @@ func (v *libraryView) navRow(click, del *widget.Clickable, ic *widget.Icon, labe
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
 				m := op.Record(gtx.Ops)
 				fg := pal.barFg
-				if active {
-					fg = pal.accent
-				}
 				dims := layout.Inset{Top: 6, Bottom: 6, Left: 8, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -497,7 +494,7 @@ func (v *libraryView) navRow(click, del *widget.Clickable, ic *widget.Icon, labe
 								return layout.Dimensions{}
 							}
 							l := material.Caption(a.th, count)
-							l.Color = pal.barMuted
+							l.Color = pal.faint
 							return l.Layout(gtx)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -517,10 +514,10 @@ func (v *libraryView) navRow(click, del *widget.Clickable, ic *widget.Icon, labe
 				})
 				call := m.Stop()
 				switch {
-				case active:
-					paint.FillShape(gtx.Ops, pal.accentSoft, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
-				case click != nil && click.Hovered():
-					paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
+				case active: // neutral: the accent stays for the screen's one action
+					paint.FillShape(gtx.Ops, pal.selected, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
+				case click != nil:
+					a.hoverFill(gtx, click, image.Rectangle{Max: dims.Size}, gtx.Dp(8), pal)
 				}
 				call.Add(gtx.Ops)
 				return dims
@@ -576,7 +573,7 @@ func (v *libraryView) layoutTopBar(gtx layout.Context, pal palette) layout.Dimen
 				})
 			}),
 			layout.Rigid(layout.Spacer{Width: 12}.Layout),
-			layout.Rigid(a.primaryButton(&v.btnAdd, icAdd, "Add books", pal)),
+			layout.Rigid(a.secondaryButton(&v.btnAdd, icAdd, "Add books", pal)),
 		)
 	})
 }
@@ -585,14 +582,13 @@ func (v *libraryView) kbdHint(gtx layout.Context, s string, pal palette) layout.
 	m := op.Record(gtx.Ops)
 	d := layout.Inset{Left: 5, Right: 5, Top: 1, Bottom: 1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		l := material.Caption(v.a.th, s)
-		l.Color = pal.barMuted
+		l.Color = pal.faint
 		l.TextSize = tsLabel
 		return l.Layout(gtx)
 	})
 	call := m.Stop()
 	r := gtx.Dp(5)
-	paint.FillShape(gtx.Ops, pal.line, clip.UniformRRect(image.Rectangle{Max: d.Size}, r).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, pal.surface, clip.UniformRRect(image.Rectangle{Max: d.Size}.Inset(1), r-1).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, pal.edge, clip.Stroke{Path: clip.UniformRRect(image.Rectangle{Max: d.Size}, r).Path(gtx.Ops), Width: 1}.Op())
 	call.Add(gtx.Ops)
 	return d
 }
@@ -738,7 +734,7 @@ func (v *libraryView) layoutHero(gtx layout.Context, pal palette) layout.Dimensi
 	const radius = 16
 	return layout.Inset{Left: 24, Right: 24, Top: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return surfaceCard(gtx, pal, radius, elevCard, func(gtx layout.Context) layout.Dimensions {
+		return surfaceCard(gtx, pal, radius, elevFlat, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			m := op.Record(gtx.Ops)
 			dims := layout.Inset{Top: 20, Bottom: 20, Left: 20, Right: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -972,9 +968,7 @@ func (v *libraryView) layoutHighlights(gtx layout.Context, pal palette) layout.D
 							}),
 						)
 					})
-					if r.click.Hovered() {
-						paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: d.Size}, gtx.Dp(10)).Op(gtx.Ops))
-					}
+					a.hoverFill(gtx, &r.click, image.Rectangle{Max: d.Size}, gtx.Dp(10), pal)
 					return d
 				})
 			})

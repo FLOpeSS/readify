@@ -73,6 +73,10 @@ type palette struct {
 	line       color.NRGBA // hairlines and borders
 	track      color.NRGBA // progress tracks, switch off
 	shadow     color.NRGBA
+	faint      color.NRGBA // third text tone: counts, shortcuts, metadata
+	edge       color.NRGBA // translucent hairline around surfaces
+	selected   color.NRGBA // neutral fill of the selected row
+	topLight   color.NRGBA // 1px light along the top of raised surfaces (dark)
 }
 
 func (a *App) palette() palette {
@@ -85,6 +89,8 @@ func (a *App) palette() palette {
 			sidebar: rgb(0x14171d), hover: color.NRGBA{200, 215, 255, 16},
 			bg: rgb(0x101318), surface: rgb(0x1e222a), line: rgb(0x2a2f39),
 			track: rgb(0x333946), shadow: color.NRGBA{A: 120},
+			faint: rgb(0x6b7281), edge: color.NRGBA{255, 255, 255, 20},
+			selected: color.NRGBA{200, 215, 255, 16}, topLight: color.NRGBA{255, 255, 255, 16},
 		}
 	case imgproc.ThemeSepia:
 		return palette{
@@ -93,6 +99,8 @@ func (a *App) palette() palette {
 			sidebar: rgb(0xece2cd), hover: color.NRGBA{60, 40, 10, 18},
 			bg: rgb(0xe9dfca), surface: rgb(0xfbf6ec), line: rgb(0xdccfb3),
 			track: rgb(0xe3d6bc), shadow: color.NRGBA{60, 40, 10, 60},
+			faint: rgb(0x9a8b72), edge: color.NRGBA{60, 40, 10, 34},
+			selected: color.NRGBA{60, 40, 10, 24},
 		}
 	default:
 		// cool paper-white: greys leaning toward the ink-blue accent
@@ -102,6 +110,8 @@ func (a *App) palette() palette {
 			sidebar: rgb(0xeaedf3), hover: color.NRGBA{20, 40, 90, 14},
 			bg: rgb(0xf3f5f9), surface: rgb(0xffffff), line: rgb(0xdce1ea),
 			track: rgb(0xe2e7ef), shadow: color.NRGBA{16, 24, 40, 40},
+			faint: rgb(0x8a93a3), edge: color.NRGBA{16, 24, 40, 24},
+			selected: color.NRGBA{20, 40, 90, 20},
 		}
 	}
 }
@@ -165,8 +175,8 @@ func (a *App) iconButton(c *widget.Clickable, ic *widget.Icon, active bool, pal 
 			switch {
 			case active:
 				paint.FillShape(gtx.Ops, pal.accentSoft, clip.UniformRRect(image.Rect(0, 0, sz, sz), r).Op(gtx.Ops))
-			case c.Hovered():
-				paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rect(0, 0, sz, sz), r).Op(gtx.Ops))
+			default:
+				a.hoverFill(gtx, c, image.Rect(0, 0, sz, sz), r, pal)
 			}
 			col := pal.barFg
 			if active {
@@ -208,12 +218,59 @@ func (a *App) flatButton(c *widget.Clickable, label string, active bool, pal pal
 			switch {
 			case active:
 				paint.FillShape(gtx.Ops, pal.accentSoft, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
-			case c.Hovered():
-				paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
+			default:
+				a.hoverFill(gtx, c, image.Rectangle{Max: dims.Size}, gtx.Dp(8), pal)
 			}
 			pointer.CursorPointer.Add(gtx.Ops)
 			call.Add(gtx.Ops)
 			focusRing(gtx, c, dims.Size, gtx.Dp(8), pal)
+			return dims
+		})
+	}
+}
+
+// secondaryButton is a neutral button for actions that aren't the screen's
+// main one: surface fill and a hairline, text in the text color.
+func (a *App) secondaryButton(c *widget.Clickable, ic *widget.Icon, label string, pal palette) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min = image.Point{}
+		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			m := op.Record(gtx.Ops)
+			dims := layout.Inset{Top: 8, Bottom: 8, Left: 12, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if ic == nil {
+							return layout.Dimensions{}
+						}
+						s := gtx.Dp(18)
+						gtx.Constraints = layout.Exact(image.Pt(s, s))
+						d := ic.Layout(gtx, pal.barMuted)
+						d.Size.X += gtx.Dp(6)
+						return d
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						l := material.Body2(a.th, label)
+						l.Color = pal.barFg
+						l.Font.Weight = font.Medium
+						return l.Layout(gtx)
+					}),
+				)
+			})
+			call := m.Stop()
+			t := pressScale(gtx, c, dims.Size)
+			defer t.Pop()
+			rr := gtx.Dp(9)
+			rect := image.Rectangle{Max: dims.Size}
+			if !c.Pressed() {
+				elevate(gtx, pal, rect, rr, elevButton)
+			}
+			paint.FillShape(gtx.Ops, pal.edge, clip.UniformRRect(rect.Inset(-1), rr+1).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, pal.surface, clip.UniformRRect(rect, rr).Op(gtx.Ops))
+			topLight(gtx, pal, rect, rr)
+			a.hoverFill(gtx, c, rect, rr, pal)
+			pointer.CursorPointer.Add(gtx.Ops)
+			call.Add(gtx.Ops)
+			focusRing(gtx, c, dims.Size, rr, pal)
 			return dims
 		})
 	}
@@ -306,8 +363,8 @@ func (a *App) segmented(gtx layout.Context, clicks []widget.Clickable, labels []
 					rr := gtx.Dp(7)
 					elevate(gtx, pal, image.Rectangle{Max: d.Size}, rr, elevButton)
 					paint.FillShape(gtx.Ops, pal.surface, clip.UniformRRect(image.Rectangle{Max: d.Size}, rr).Op(gtx.Ops))
-				} else if clicks[i].Hovered() {
-					paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: d.Size}, gtx.Dp(7)).Op(gtx.Ops))
+				} else {
+					a.hoverFill(gtx, &clicks[i], image.Rectangle{Max: d.Size}, gtx.Dp(7), pal)
 				}
 				pointer.CursorPointer.Add(gtx.Ops)
 				call.Add(gtx.Ops)
@@ -426,10 +483,21 @@ func surfaceCard(gtx layout.Context, pal palette, radius unit.Dp, level int, w l
 	r := gtx.Dp(radius)
 	rect := image.Rectangle{Max: dims.Size}
 	elevate(gtx, pal, rect, r, level)
-	paint.FillShape(gtx.Ops, pal.line, clip.UniformRRect(rect.Inset(-1), r+1).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, pal.edge, clip.UniformRRect(rect.Inset(-1), r+1).Op(gtx.Ops))
 	paint.FillShape(gtx.Ops, pal.surface, clip.UniformRRect(rect, r).Op(gtx.Ops))
+	topLight(gtx, pal, rect, r)
 	call.Add(gtx.Ops)
 	return dims
+}
+
+// topLight draws the 1px light catching the top edge of a raised surface
+// in the dark theme, where a shadow can't show that it is raised.
+func topLight(gtx layout.Context, pal palette, rect image.Rectangle, r int) {
+	if pal.topLight.A == 0 {
+		return
+	}
+	defer clip.UniformRRect(rect, r).Push(gtx.Ops).Pop()
+	paint.FillShape(gtx.Ops, pal.topLight, clip.Rect(image.Rect(rect.Min.X, rect.Min.Y, rect.Max.X, rect.Min.Y+1)).Op())
 }
 
 // inputBox is the surface of a text field: a hairline that turns into the
@@ -440,7 +508,7 @@ func inputBox(gtx layout.Context, pal palette, focused bool, radius unit.Dp, w l
 	call := m.Stop()
 	r := gtx.Dp(radius)
 	rect := image.Rectangle{Max: dims.Size}
-	edge := pal.line
+	edge := pal.edge
 	if focused {
 		ring := pal.accent
 		ring.A = 60
@@ -500,15 +568,13 @@ func (a *App) menuItem(c *widget.Clickable, ic *widget.Icon, label, hint string,
 							return layout.Dimensions{}
 						}
 						l := material.Caption(a.th, hint)
-						l.Color = pal.barMuted
+						l.Color = pal.faint
 						return layout.Inset{Left: 12}.Layout(gtx, l.Layout)
 					}),
 				)
 			})
 			call := m.Stop()
-			if c.Hovered() {
-				paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: d.Size}, gtx.Dp(7)).Op(gtx.Ops))
-			}
+			a.hoverFill(gtx, c, image.Rectangle{Max: d.Size}, gtx.Dp(7), pal)
 			pointer.CursorPointer.Add(gtx.Ops)
 			call.Add(gtx.Ops)
 			focusRing(gtx, c, d.Size, gtx.Dp(7), pal)

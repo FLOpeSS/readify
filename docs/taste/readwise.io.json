@@ -1,0 +1,63 @@
+{
+  "source": "https://readwise.io/read",
+  "tokens": {
+    "spacing": { "scale": [4, 8, 12, 16, 24, 32], "base_unit": 8 },
+    "typography": {
+      "families": ["Inter"],
+      "scale": [
+        { "role": "hero", "size": "58px", "weight": "600", "family": "Inter", "letter_spacing": "-1.16px" },
+        { "role": "section-title", "size": "40px", "weight": "600", "family": "Inter" },
+        { "role": "subhead", "size": "22px", "weight": "400", "family": "Inter" },
+        { "role": "body", "size": "16px", "weight": "400", "family": "Inter" },
+        { "role": "eyebrow-label", "size": "13px", "weight": "500", "family": "Inter", "letter_spacing": "1.54px", "transform": "uppercase" }
+      ]
+    },
+    "colors": [
+      { "role": "page-background", "value": "#000000" },
+      { "role": "surface-1", "value": "#0C1117" },
+      { "role": "surface-2", "value": "#151C23" },
+      { "role": "surface-3", "value": "#1C242C" },
+      { "role": "surface-4", "value": "#2A353F" },
+      { "role": "text-primary", "value": "#FFFFFF" },
+      { "role": "text-secondary", "value": "#BEC9D6" },
+      { "role": "accent", "value": "#E4938E" }
+    ],
+    "radius": ["8px", "16px", "18px", "46px", "50%"],
+    "shadows": ["7.5px 7.5px 18.8px rgba(0,0,0,0.08)", "0 10px 20px rgba(0,0,0,0.08)", "inset 0 1px 0 rgba(255,255,255,0.11)"],
+    "image_ratios": [
+      { "usage": "hero product mockup", "ratio": "~2.4:1 (crop, bleeds below the fold)" },
+      { "usage": "document thumbnail", "ratio": "~1.1:1" }
+    ],
+    "grid": { "max_width": "1440px (full bleed)", "columns": 3, "gutter": "34px" }
+  },
+  "taste": [
+    {
+      "name": "The accent works like a highlighter pen",
+      "trigger": "When choosing where the salmon brand color may appear",
+      "decision": "Chose to put #E4938E on only three things (the current nav item, one phrase of the headline, the primary button) over using it on links, icons and headings",
+      "reason": "Because a reader's eye goes to marked text first; if everything is marked, nothing is",
+      "evidence": ["7 of 441 text nodes use #E4938E", "one filled CTA per viewport", "nav: only 'Reader' is colored"]
+    },
+    {
+      "name": "Depth from lighter surfaces, not shadows",
+      "trigger": "When stacking panels on a black page",
+      "decision": "Chose four surface steps #0C1117 → #151C23 → #1C242C → #2A353F plus a 1px inner top highlight over drop shadows",
+      "reason": "Because a shadow on black is invisible; on dark screens nearer things read as lighter, like objects under a lamp",
+      "evidence": ["drop shadows only 8% black", "inset 0 1px 0 rgba(255,255,255,0.11) on raised controls", "sections separated by background change, no rules"]
+    },
+    {
+      "name": "A reading product that does not dress up as a book",
+      "trigger": "When picking type for an app about reading",
+      "decision": "Chose one sans family (Inter, 4 weights 300–600) for the whole interface over a serif display face that signals 'books'",
+      "reason": "Because the interface is the shelf, not the page; it should step back so the documents' own typography carries the voice",
+      "evidence": ["uniqueFamilies: Inter only (441 nodes)", "weights 300/400/500/600", "h1 tracking -1.16px at 58px"]
+    },
+    {
+      "name": "The product is the illustration",
+      "trigger": "When filling the first screen",
+      "decision": "Chose real app screenshots bleeding off the fold (~45% of the 900px viewport) over illustrations or photography",
+      "reason": "Because people judging a reader want to see the reading surface, not a metaphor for it",
+      "evidence": ["desktop + phone mockups from y≈500px", "no decorative illustrations in viewport/mid/footer captures"]
+    }
+  ]
+}

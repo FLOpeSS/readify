@@ -84,6 +84,7 @@ type App struct {
 
 	// motion (see motion.go); noMotion turns animations off
 	anims    map[any]*appearState
+	fades    map[*widget.Clickable]*fadeState
 	frameN   uint64
 	noMotion bool
 	tip      tooltipState
@@ -833,8 +834,8 @@ func (a *App) layoutTOCList(gtx layout.Context, pal palette, items []pdf.Outline
 				switch {
 				case i == active:
 					paint.FillShape(gtx.Ops, pal.accentSoft, clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))
-				case c.Hovered():
-					paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))
+				default:
+					a.hoverFill(gtx, c, image.Rectangle{Max: dims.Size}, r, pal)
 				}
 				pointer.CursorPointer.Add(gtx.Ops)
 				call.Add(gtx.Ops)

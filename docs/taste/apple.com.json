@@ -1,0 +1,61 @@
+{
+  "source": "https://www.apple.com/apple-books/",
+  "tokens": {
+    "spacing": { "scale": [4, 8, 12, 24, 40, 150], "base_unit": 4 },
+    "typography": {
+      "families": ["SF Pro Display", "SF Pro Text"],
+      "scale": [
+        { "role": "hero", "size": "72px", "weight": "700", "family": "SF Pro Display", "letter_spacing": "-0.648px" },
+        { "role": "intro", "size": "24px", "weight": "600", "family": "SF Pro Display" },
+        { "role": "tile-lead", "size": "21px", "weight": "600", "family": "SF Pro Display" },
+        { "role": "body", "size": "17px", "weight": "400", "family": "SF Pro Text" },
+        { "role": "nav", "size": "12px", "weight": "400", "family": "SF Pro Text" }
+      ]
+    },
+    "colors": [
+      { "role": "page-background", "value": "#F5F5F7" },
+      { "role": "tile", "value": "#FFFFFF" },
+      { "role": "text-primary", "value": "#1D1D1F" },
+      { "role": "text-secondary", "value": "#86868B" },
+      { "role": "link", "value": "#0066CC" },
+      { "role": "app-icon", "value": "orange gradient (icon only)" }
+    ],
+    "radius": ["6px", "10px", "18px", "30px", "980px"],
+    "shadows": ["0 0 0 1px rgba(0,0,0,0.08)"],
+    "image_ratios": [
+      { "usage": "book cover", "ratio": "2:3" },
+      { "usage": "device lineup", "ratio": "~2:1" }
+    ],
+    "grid": { "max_width": "~820px tiles / 980px content", "columns": 12, "gutter": "24px" }
+  },
+  "taste": [
+    {
+      "name": "Only objects cast shadows",
+      "trigger": "When separating content tiles and showing books",
+      "decision": "Chose white #FFFFFF tiles on #F5F5F7 with no drop shadow, keeping real shadows for book covers and devices, over shadowed cards",
+      "reason": "Because a book is a thing you could pick up and a tile is not; shadows on everything would erase that difference",
+      "evidence": ["the only shadow token is a 1px 8% ring (128 uses)", "tiles radius ~30px, 24px gutters", "covers and devices photographed with cast shadows"]
+    },
+    {
+      "name": "The covers bring the color",
+      "trigger": "When coloring a store full of books",
+      "decision": "Chose a neutral interface (#1D1D1F, #86868B, #F5F5F7) with one link blue over a themed brand palette",
+      "reason": "Because each book already has a designed cover; an interface color would compete with every one of them",
+      "evidence": ["#0066CC on 8 text nodes", "orange appears only in the app icon", "tile and page colors are gray/white"]
+    },
+    {
+      "name": "Heading and paragraph in one breath",
+      "trigger": "When introducing a feature inside a tile",
+      "decision": "Chose a dark semibold lead sentence followed by gray text at the same size over a separate heading above a paragraph",
+      "reason": "Because it reads as one thought, and the gray tells you what is detail without a second visual block",
+      "evidence": ["'Pick up where you left off.' #1D1D1F 600, then #86868B", "21px lead / 17–19px detail"]
+    },
+    {
+      "name": "Two cuts of one family by size",
+      "trigger": "When the same family must work at 12px and 72px",
+      "decision": "Chose SF Pro Display for large sizes and SF Pro Text for 17px and below, with negative tracking at display sizes, over one cut everywhere",
+      "reason": "Because small text needs wider spacing and sturdier letters to stay legible, and big text needs tighter spacing to hold together",
+      "evidence": ["SF Pro Text 1754 nodes, SF Pro Display 83", "-0.648px at 72–76px, +0.231px at 25px line height"]
+    }
+  ]
+}

@@ -649,9 +649,7 @@ func (a *App) layoutNoteRow(gtx layout.Context, r *annotRow, pal palette) layout
 				)
 			})
 			call := m.Stop()
-			if r.click.Hovered() {
-				paint.FillShape(gtx.Ops, pal.hover, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(6)).Op(gtx.Ops))
-			}
+			a.hoverFill(gtx, &r.click, image.Rectangle{Max: dims.Size}, gtx.Dp(6), pal)
 			dot := pal.accent
 			if an.Kind == library.AnnotHighlight {
 				dot = swatch(an.Color)
