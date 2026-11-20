@@ -63,3 +63,43 @@ func TestChromeAutoHide(t *testing.T) {
 		t.Errorf("scheduled a redraw in the past (%v): this would redraw every frame", now.Sub(wake))
 	}
 }
+
+// TestTextPanelBothLayouts draws the "Aa" panel for pages and for reflowed
+// text, and switches between them the way a click does. (Switching to
+// reflow once crashed: the text-size row has no clickable middle.)
+func TestTextPanelBothLayouts(t *testing.T) {
+	h := openViewer(t, 1)
+	a := &App{th: material.NewTheme(), prefs: state.Prefs{SpeechRate: 1}, msgCh: make(chan string, 4)}
+	a.book = &book{doc: h.v.doc, r: h.v.r, viewer: h.v, title: "Test"}
+	t.Cleanup(func() {
+		if c := a.book.reflow.cancel; c != nil {
+			c()
+		}
+		a.book.bgWG.Wait()
+	})
+	a.reflowDefaults()
+	pal := a.palette()
+	var router input.Router
+	var ops op.Ops
+	draw := func() {
+		ops.Reset()
+		gtx := layout.Context{Ops: &ops, Constraints: layout.Exact(image.Pt(900, 700)),
+			Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Source: router.Source(), Now: time.Now()}
+		a.chrome.panel = panelText
+		a.layoutPanels(gtx, pal)
+		router.Frame(&ops)
+	}
+	draw() // pages
+	a.toggleReflow()
+	draw() // reflow: text size, font, spacing, column
+	for range 50 {
+		a.pollReflow()
+		if !a.book.reflow.building {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	draw()
+	a.toggleReflow()
+	draw() // back to pages
+}

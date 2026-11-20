@@ -118,6 +118,11 @@ func TestSnapshots(t *testing.T) {
 	a.chrome.pointerY = H / 2
 	shot("5-immersive-reflow", 20)
 
+	a.chrome.panel = panelText
+	a.chrome.lastMove = time.Now()
+	shot("5b-text-panel-reflow", 6)
+	a.chrome.panel = panelNone
+
 	a.chrome.help = true
 	shot("6-shortcuts", 6)
 	a.chrome.help = false

@@ -515,15 +515,19 @@ func (a *App) layoutTextPanel(gtx layout.Context, pal palette) layout.Dimensions
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(box(minus, "−")),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return mid.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					label := func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = gtx.Constraints.Max.X
 						l := material.Body2(a.th, value)
 						l.Color = pal.barFg
 						l.Alignment = text.Middle
-						if mid != nil {
-							pointer.CursorPointer.Add(gtx.Ops)
-						}
 						return l.Layout(gtx)
+					}
+					if mid == nil { // a plain value, not clickable (e.g. text size)
+						return label(gtx)
+					}
+					return mid.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						pointer.CursorPointer.Add(gtx.Ops)
+						return label(gtx)
 					})
 				}),
 				layout.Rigid(box(plus, "+")),
