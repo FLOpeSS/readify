@@ -28,6 +28,10 @@ type OutlineItem struct {
 	Title string
 	Page  int // 0-based; -1 when the entry has no destination in this file
 	Depth int
+
+	// Num and Name split a numbered chapter ("3", "Dativo") when the
+	// contents were detected from headings; empty otherwise.
+	Num, Name string
 }
 
 // Crop selects a sub-rectangle of a page, in normalized coordinates (0..1,

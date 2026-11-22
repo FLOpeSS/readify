@@ -36,7 +36,9 @@ make uninstall    # removes the program; your library and notes stay
 - Bottom bar: page box, progress track split at chapters (hover to see the page and chapter, click to jump) and time left in the chapter, learned from your own reading pace
 - Toolbar buttons explain themselves and their shortcut when you rest the pointer on them; panels and menus open with a short animation (off when the desktop's Animations setting is off)
 - Emoji in books display in reflow and search (monochrome Noto Emoji, bundled under the SIL Open Font License: `internal/ui/fonts/OFL.txt`)
-- Contents generated from chapter headings for PDFs without a table of contents
+- Contents generated from chapter headings for PDFs without a table of contents: numbered chapters (“Capítulo IV”, “Lição 3”, “7. O Delírio”) are found once each, in order, with running headers, printed contents pages and scan noise left out; preface, index and other front/back matter are kept when they read cleanly. When the headings are too noisy to trust, no list is shown rather than a wrong one
+- The contents list reads like a book's: a column of chapter numbers, one line per chapter, and it opens at the chapter you are in
+- Titles from file names like “Title - Author Name - extra” show the author separately
 - Library home with “Continue reading” (tinted with the book's cover color), Reading now, a Highlights view across all books, and a theme picker; interface font Inter
 
 **Library**
@@ -59,6 +61,7 @@ make uninstall    # removes the program; your library and notes stay
 
 - Reflow mode (V or “Reflow”): the book's text re-laid out as one column in your font (serif or sans), size, line spacing and width, in the current theme. Paragraphs, chapter headings, dialogue and words hyphenated across lines are rebuilt from the page layout; running headers, page numbers and margin text are dropped. Switching back and forth keeps your place, and each book remembers its mode
 - Scanned books are detected; “Make searchable” runs OCR (OCRmyPDF + Tesseract) to create a copy with a text layer in `~/.local/share/pdfreader/ocr/`, so search, selection, highlights, read aloud and reflow work on scans. The original file is never changed, and notes and reading position stay attached to it
+- Scans that came with a poor text layer (a scanner's own OCR, e.g. “comissllo” for “comissão”) are recognized by their pages being single pictures under the text. In Reflow a notice says so, with “Read the text again” (each page is read anew from its image) and “Page view”; it can be dismissed per book, and the same action stays in the ⋯ menu
 
 **Reading comfort**
 

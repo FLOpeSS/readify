@@ -243,18 +243,32 @@ func (a *App) layoutTopBar(gtx layout.Context, pal palette, interactive bool) {
 						l.Font.Weight = font.SemiBold
 						l.Color = pal.barFg
 						l.MaxLines = 1
-						if b.doc.Author == "" {
+						if b.author == "" {
 							return l.Layout(gtx)
 						}
-						return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
-							layout.Flexed(1, l.Layout),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								m := material.Body2(a.th, " · "+b.doc.Author)
-								m.Color = pal.barMuted
-								m.MaxLines = 1
-								return m.Layout(gtx)
-							}),
-						)
+						// "Title · Author" as one centered line; the title
+						// shortens first, the author keeps its room.
+						mac := op.Record(gtx.Ops)
+						m := material.Body2(a.th, "  ·  "+b.author)
+						m.Color = pal.barMuted
+						m.MaxLines = 1
+						ag := gtx
+						ag.Constraints.Min = image.Point{}
+						ag.Constraints.Max.X = gtx.Constraints.Max.X / 2
+						ad := m.Layout(ag)
+						authorCall := mac.Stop()
+						tg := gtx
+						tg.Constraints.Min = image.Point{}
+						tg.Constraints.Max.X = max(0, gtx.Constraints.Max.X-ad.Size.X)
+						tc := op.Record(gtx.Ops)
+						td := l.Layout(tg)
+						titleCall := tc.Stop()
+						h := max(td.Size.Y, ad.Size.Y)
+						titleCall.Add(gtx.Ops)
+						off := op.Offset(image.Pt(td.Size.X, td.Baseline-ad.Baseline)).Push(gtx.Ops)
+						authorCall.Add(gtx.Ops)
+						off.Pop()
+						return layout.Dimensions{Size: image.Pt(td.Size.X+ad.Size.X, h), Baseline: td.Baseline}
 					})
 				})
 			}),
@@ -707,8 +721,12 @@ func (a *App) layoutMoreMenu(gtx layout.Context, pal palette) layout.Dimensions 
 	if len(b.ann.annots) > 0 {
 		items = append(items, layout.Rigid(a.menuItem(&c.mExport, icExport, "Export notes…", "", pal)))
 	}
-	if b.ocr.scanned && b.ocr.installed && a.ocrJob == nil {
+	switch {
+	case a.ocrJob != nil || !b.ocr.installed:
+	case b.ocr.scanned:
 		items = append(items, layout.Rigid(a.menuItem(&c.mOCR, icScan, "Make searchable (OCR)", "", pal)))
+	case b.ocr.ocrText && !b.ocr.isCopy:
+		items = append(items, layout.Rigid(a.menuItem(&c.mOCR, icScan, "Read the text again (OCR)", "", pal)))
 	}
 	items = append(items,
 		layout.Rigid(a.menuItem(&c.mFull, icFull, "Full screen", "F11", pal)),
@@ -943,7 +961,7 @@ func (a *App) handleChromeClicks(gtx layout.Context) bool {
 		b.ann.exportNow = true
 	}
 	if menu(&c.mOCR) {
-		a.startOCR()
+		a.startOCR(!b.ocr.scanned)
 	}
 	if menu(&c.mFull) {
 		a.toggleFullscreen()

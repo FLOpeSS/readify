@@ -788,6 +788,7 @@ func (v *libraryView) layoutHero(gtx layout.Context, pal palette) layout.Dimensi
 	left := pace.Format(tr.Remaining(float64(st.PageCount - st.Page - 1)))
 	meta := fmt.Sprintf("%d%%  ·  Page %d of %d  ·  about %s left", int(frac*100+0.5), st.Page+1, st.PageCount, left)
 	from, to := v.bandColors(b)
+	title, author := bookNames(b)
 	white := color.NRGBA{255, 255, 255, 255}
 	soft := color.NRGBA{255, 255, 255, 190}
 	const radius = 22
@@ -814,7 +815,7 @@ func (v *libraryView) layoutHero(gtx layout.Context, pal palette) layout.Dimensi
 							return l.Layout(gtx)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							l := material.Label(a.th, tsHero, librarian.CleanTitle(b.Title))
+							l := material.Label(a.th, tsHero, title)
 							l.Font.Typeface = bookFace
 							l.Color = white
 							l.Font.Weight = font.SemiBold
@@ -822,10 +823,10 @@ func (v *libraryView) layoutHero(gtx layout.Context, pal palette) layout.Dimensi
 							return layout.Inset{Top: 6}.Layout(gtx, l.Layout)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if b.Author == "" {
+							if author == "" {
 								return layout.Dimensions{}
 							}
-							l := material.Body1(a.th, b.Author)
+							l := material.Body1(a.th, author)
 							l.Color = soft
 							return layout.Inset{Top: 4}.Layout(gtx, l.Layout)
 						}),
@@ -888,6 +889,16 @@ func (v *libraryView) bandColors(b library.Book) (from, to color.NRGBA) {
 	return c(h, s, 0.34), c(h-12, s, 0.20)
 }
 
+// bookNames is a book's title and author for display; a file-name title
+// like "Gramática Latina - Napoleao Almeida" gives both.
+func bookNames(b library.Book) (title, author string) {
+	title, author = librarian.CleanTitle(b.Title), strings.TrimSpace(b.Author)
+	if author == "" {
+		title, author = librarian.SplitTitle(title)
+	}
+	return title, author
+}
+
 // libraryLine is the line under "Library": how many books, how many open.
 func (v *libraryView) libraryLine() string {
 	s := countLine(len(v.all), "book", "books")
@@ -948,8 +959,9 @@ func (v *libraryView) layoutCard(gtx layout.Context, pal palette, b library.Book
 	case started:
 		parts = append(parts, fmt.Sprintf("%d%%", int(frac*100+0.5)))
 	}
-	if b.Author != "" && !v.missing[b.ID] {
-		parts = append(parts, b.Author)
+	title, author := bookNames(b)
+	if author != "" && !v.missing[b.ID] {
+		parts = append(parts, author)
 	}
 	status := strings.Join(parts, " · ")
 
@@ -975,7 +987,7 @@ func (v *libraryView) layoutCard(gtx layout.Context, pal palette, b library.Book
 				return d
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				l := material.Label(a.th, 15, librarian.CleanTitle(b.Title))
+				l := material.Label(a.th, 15, title)
 				l.Font.Typeface = bookFace
 				l.MaxLines = 2
 				l.Color = pal.barFg

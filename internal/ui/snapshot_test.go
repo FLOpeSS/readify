@@ -140,6 +140,12 @@ func TestSnapshots(t *testing.T) {
 	shot("5b-text-panel-reflow", 6)
 	a.chrome.panel = panelNone
 
+	// contents open in reflow (with the scan notice for scanned books)
+	a.prefs.TOCOpen = true
+	a.chrome.lastMove = time.Now()
+	shot("5c-reflow-contents", 10)
+	a.prefs.TOCOpen = false
+
 	a.chrome.help = true
 	shot("6-shortcuts", 6)
 	a.chrome.help = false

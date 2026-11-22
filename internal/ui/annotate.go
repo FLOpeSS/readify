@@ -367,7 +367,7 @@ func (a *App) export(path string) {
 		}
 	}
 	var buf bytes.Buffer
-	if err := library.ExportMarkdown(&buf, b.title, b.doc.Author, chapters, b.ann.annots); err != nil {
+	if err := library.ExportMarkdown(&buf, b.title, b.author, chapters, b.ann.annots); err != nil {
 		a.flash("Export failed: " + err.Error())
 		return
 	}

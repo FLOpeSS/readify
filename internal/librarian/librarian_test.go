@@ -307,3 +307,19 @@ func probeWord(t *testing.T, book string, page int) string {
 	}
 	return best
 }
+
+func TestSplitTitle(t *testing.T) {
+	tests := []struct{ in, title, author string }{
+		{"Gramática Latina - Napoleao Almeida - Com respostas", "Gramática Latina · Com respostas", "Napoleao Almeida"},
+		{"Memórias Póstumas - Machado de Assis", "Memórias Póstumas", "Machado de Assis"},
+		{"Go - The Complete Guide", "Go - The Complete Guide", ""},
+		{"Chapter 1 - 2nd Edition", "Chapter 1 - 2nd Edition", ""},
+		{"Plain Title", "Plain Title", ""},
+	}
+	for _, tt := range tests {
+		title, author := SplitTitle(tt.in)
+		if title != tt.title || author != tt.author {
+			t.Errorf("SplitTitle(%q) = %q, %q; want %q, %q", tt.in, title, author, tt.title, tt.author)
+		}
+	}
+}

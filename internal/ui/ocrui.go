@@ -37,18 +37,23 @@ type ocrJob struct {
 type ocrUI struct {
 	isCopy    bool     // the document shown is the searchable copy
 	scanned   bool     // the book looks scanned (and has no copy)
+	ocrText   bool     // a scan whose text came from an earlier OCR (may be poor)
+	noticeOff bool     // the ocrText notice was dismissed for this book
 	installed bool     // OCR tools and a language pack are available
 	langs     []string // Tesseract languages to use (found off the UI thread)
 	checkCh   chan scanCheck
 	btnOCR    widget.Clickable
 	btnHint   widget.Clickable
 	btnStop   widget.Clickable
+	btnRedo   widget.Clickable
+	btnPages  widget.Clickable
+	btnClose  widget.Clickable
 	bannerTag tag
 }
 
 type scanCheck struct {
-	scanned, installed bool
-	langs              []string
+	scanned, ocrText, installed bool
+	langs                       []string
 }
 
 // openSource returns the file to open for path: its searchable copy when
@@ -73,7 +78,10 @@ func (a *App) checkScanned() {
 	go func() {
 		defer b.bgWG.Done()
 		r := scanCheck{scanned: ocr.NeedsOCR(doc)}
-		if r.scanned {
+		if !r.scanned {
+			r.ocrText = ocr.ScannedWithText(doc)
+		}
+		if r.scanned || r.ocrText {
 			langs, err := ocr.Languages() // runs tesseract once, off the UI thread
 			r.installed, r.langs = err == nil, langs
 		}
@@ -82,7 +90,9 @@ func (a *App) checkScanned() {
 	}()
 }
 
-func (a *App) startOCR() {
+// startOCR makes a searchable copy; redo reads a scan's text again,
+// replacing the text layer it came with.
+func (a *App) startOCR(redo bool) {
 	b := a.book
 	if a.ocrJob != nil {
 		a.flash("Text recognition is already running for “" + a.ocrJob.title + "”.")
@@ -104,7 +114,11 @@ func (a *App) startOCR() {
 	dst := ocr.CopyPath(job.path, st.Size(), st.ModTime())
 	inv := a.invalidate
 	go func() {
-		err := ocr.Run(ctx, job.path, dst, langs)
+		run := ocr.Run
+		if redo {
+			run = ocr.Redo
+		}
+		err := run(ctx, job.path, dst, langs)
 		if err == nil {
 			ocr.PruneOld(job.path, dst) // copies of older versions of this file
 		}
@@ -151,7 +165,7 @@ func (a *App) pollOCR(gtx layout.Context) {
 	if b := a.book; b != nil && b.ocr.checkCh != nil {
 		select {
 		case r := <-b.ocr.checkCh:
-			b.ocr.scanned, b.ocr.installed, b.ocr.langs = r.scanned, r.installed, r.langs
+			b.ocr.scanned, b.ocr.ocrText, b.ocr.installed, b.ocr.langs = r.scanned, r.ocrText, r.installed, r.langs
 			b.ocr.checkCh = nil
 		default:
 		}
@@ -177,7 +191,7 @@ func (a *App) pollOCR(gtx layout.Context) {
 			}
 			a.reopen = job.path
 			a.reopenFromCopy()
-			a.flash("Text recognized in “" + job.title + "”: search, selection and read aloud now work.")
+			a.flash("Text recognized in “" + job.title + "”: search, Reflow and read aloud use the new text.")
 		}
 	default:
 		// tick the elapsed time
@@ -194,7 +208,17 @@ func (a *App) cancelOCR() {
 func (a *App) handleOCRClicks(gtx layout.Context) {
 	u := &a.book.ocr
 	if u.btnOCR.Clicked(gtx) {
-		a.startOCR()
+		a.startOCR(false)
+	}
+	if u.btnRedo.Clicked(gtx) {
+		a.startOCR(true)
+	}
+	if u.btnPages.Clicked(gtx) && a.book.reflow.on {
+		a.toggleReflow()
+	}
+	if u.btnClose.Clicked(gtx) {
+		u.noticeOff = true
+		a.markDirty()
 	}
 	if u.btnStop.Clicked(gtx) {
 		a.cancelOCR()
@@ -212,7 +236,10 @@ func (a *App) layoutOCRBanner(gtx layout.Context, pal palette) {
 	u := &b.ocr
 	job := a.ocrJob
 	running := job != nil && job.path == b.doc.Path
-	if !running && !u.scanned {
+	// The old-OCR notice shows in Reflow, where its mistakes are on screen;
+	// page mode shows the pages themselves.
+	poorText := u.ocrText && !u.isCopy && !u.noticeOff && b.reflow.on
+	if !running && !u.scanned && !poorText {
 		return
 	}
 	installed := u.installed
@@ -229,6 +256,16 @@ func (a *App) layoutOCRBanner(gtx layout.Context, pal palette) {
 			el := time.Since(job.started).Round(time.Second)
 			msg = fmt.Sprintf("Recognizing the text of this scan… %d:%02d", int(el.Minutes()), int(el.Seconds())%60)
 			buttons = append(buttons, layout.Rigid(a.flatButton(&u.btnStop, "Cancel", false, pal)))
+		case poorText:
+			msg = "This text was read from scanned pages when the PDF was made, and it has mistakes. Page view shows the pages as printed."
+			if installed {
+				buttons = append(buttons, layout.Rigid(a.flatButton(&u.btnRedo, "Read the text again", true, pal)))
+			} else {
+				buttons = append(buttons, layout.Rigid(a.flatButton(&u.btnHint, "Copy OCR install command", false, pal)))
+			}
+			buttons = append(buttons,
+				layout.Rigid(a.flatButton(&u.btnPages, "Page view", false, pal)),
+				layout.Rigid(a.iconButton(&u.btnClose, icClose, false, pal)))
 		case !installed:
 			msg = "This book is a scan, so its text can't be searched, selected or read aloud. Text recognition needs: " + ocr.InstallHint
 			buttons = append(buttons, layout.Rigid(a.flatButton(&u.btnHint, "Copy command", false, pal)))

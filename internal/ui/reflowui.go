@@ -153,7 +153,7 @@ func (a *App) pollReflow() {
 		if len(b.doc.Outline()) == 0 {
 			b.generatedTOC = nil
 			for _, ch := range reflow.Outline(blocks) {
-				b.generatedTOC = append(b.generatedTOC, pdf.OutlineItem{Title: ch.Title, Page: ch.Page, Depth: ch.Depth})
+				b.generatedTOC = append(b.generatedTOC, pdf.OutlineItem{Title: ch.Title, Page: ch.Page, Depth: ch.Depth, Num: ch.Num, Name: ch.Name})
 			}
 			b.tocClicks = make([]widget.Clickable, len(b.generatedTOC))
 		}

@@ -1,6 +1,7 @@
 package reflow
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -202,6 +203,101 @@ func TestOutlineDropsDotLeaders(t *testing.T) {
 		h("2. O Emplasto", 6),
 	})
 	if len(got) != 2 || got[0].Title != "1. Óbito do Autor" || got[1].Title != "2. O Emplasto" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// TestOutlineScannedTextbook uses headings as a badly scanned textbook
+// yields them: front matter noise, a contents page, lessons with running
+// headers, exercises numbered too, and an index with a header per page.
+func TestOutlineScannedTextbook(t *testing.T) {
+	blocks := []Block{
+		headingBlock(2, "/ Gramática Latina"),
+		headingBlock(3, "Isbn: 85-02-00307-0"),
+		headingBlock(3, "Almeida, Napoleão Mendes de, 1911-1998"),
+		headingBlock(5, "L. - lição"),
+		headingBlock(6, "Liçxo Irção Irção"),
+		headingBlock(6, "Irção"),
+		headingBlock(8, "Prefácio a Verdadeira Importância do Latim"),
+		headingBlock(12, "Método"),
+		headingBlock(13, "LiÇÃO I NOMINATIVO"),
+		headingBlock(14, "14 (§ 4) uçÃO 1 - NOMINATIVO"),
+		headingBlock(16, "Lição 2 Vocativo"),
+		headingBlock(18, "LiÇÃO 3 DATIVO"),
+		headingBlock(20, "bcll"),
+		headingBlock(21, "b) c) d)"),
+		headingBlock(22, "EXERCíCIO 1"),
+		headingBlock(23, "LIÇÃO 4 - ABrA TlVO - ACUSATIVO (§ 26) 23"),
+		headingBlock(23, "LiÇÃO 4 ABLATIVO"),
+		headingBlock(24, "EXERCíCIO 2"),
+		headingBlock(25, "EXERCíCIO 3"),
+		headingBlock(26, "EXERCíCIO 4"),
+		headingBlock(27, "EXERCíCIO 5"),
+		headingBlock(28, "LrçAo 5 Voz Passiva - Agente da Passiva 59 Lição 5 Voz Passiva"),
+		headingBlock(40, "ÍNDICE - Os números indicam parágrafos AD-ADJUNTO"),
+		headingBlock(42, "ÍNDICE - Os números indicam parágrafos ADJUNTO (Cont.)-ANO"),
+	}
+	got := Outline(blocks)
+	want := []Chapter{
+		{Title: "Prefácio a Verdadeira Importância do Latim", Page: 8},
+		{Title: "Método", Page: 12},
+		{Title: "Lição 1 — Nominativo", Page: 13},
+		{Title: "Lição 2 — Vocativo", Page: 16},
+		{Title: "Lição 3 — Dativo", Page: 18},
+		{Title: "Lição 4 — Ablativo", Page: 23},
+		{Title: "Lição 5 — Voz Passiva - Agente da Passiva", Page: 28},
+		{Title: "Índice", Page: 40},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d chapters, want %d:\n%+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i].Title != want[i].Title || got[i].Page != want[i].Page {
+			t.Errorf("chapter %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	// numbered chapters split into number and name for the contents list
+	if c := got[4]; c.Num != "3" || c.Name != "Dativo" {
+		t.Errorf("chapter 4 num/name = %q/%q", c.Num, c.Name)
+	}
+	if c := got[0]; c.Num != "" || c.Name != "" {
+		t.Errorf("front matter should have no number: %+v", c)
+	}
+}
+
+// TestOutlineNumberedChapters covers "7. Title" novels and "INTENÇÃO 5:"
+// style documents, with matter before and after.
+func TestOutlineNumberedChapters(t *testing.T) {
+	blocks := []Block{headingBlock(4, "Apresentação"), headingBlock(4, "O leitor")}
+	names := []string{"ÓBITO DO AUTOR", "O EMPLASTO", "A GENEALOGIA", "A IDEIA FIXA", "UM ESPIRITUOSO", "O DELÍRIO"}
+	for i, n := range names {
+		blocks = append(blocks, headingBlock(11+i, fmt.Sprintf("%d. %s", i+1, n)))
+	}
+	blocks = append(blocks, headingBlock(30, "Sobre o Autor"))
+	got := Outline(blocks)
+	if len(got) != 8 || got[0].Title != "Apresentação" || got[1].Title != "1. Óbito do Autor" || got[6].Title != "6. O Delírio" || got[7].Title != "Sobre o Autor" {
+		t.Fatalf("got %+v", got)
+	}
+
+	var faq []Block
+	for i, topic := range []string{"Saudação", "Cartão", "Empréstimo", "Golpe", "Taxas"} {
+		faq = append(faq, headingBlock(i+1, fmt.Sprintf("INTENÇÃO %d: %s", i+1, topic)))
+	}
+	got = Outline(faq)
+	if len(got) != 5 || got[2].Title != "Intenção 3 — Empréstimo" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// TestOutlineGivesUpOnNoise: a scan whose "headings" are mostly junk gets
+// no outline rather than a misleading one.
+func TestOutlineGivesUpOnNoise(t *testing.T) {
+	var blocks []Block
+	for i := 0; i < 30; i++ {
+		blocks = append(blocks, headingBlock(i, fmt.Sprintf("b%d) c) d)", i)), headingBlock(i, fmt.Sprintf("bcll %c", 'a'+i%26)), headingBlock(i, fmt.Sprintf("l — l — %d", i)))
+	}
+	blocks = append(blocks, headingBlock(40, "Real Heading"), headingBlock(41, "Another Heading"))
+	if got := Outline(blocks); got != nil {
 		t.Fatalf("got %+v", got)
 	}
 }

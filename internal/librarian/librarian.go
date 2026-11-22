@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/sneto/reader/internal/covers"
 	"github.com/sneto/reader/internal/library"
@@ -377,4 +379,63 @@ func CleanTitle(t string) string {
 		}
 		t = strings.TrimRight(strings.TrimSpace(t[:len(t)-len(cut)]), " -–")
 	}
+}
+
+// SplitTitle reads "Title - Author Name - extra" file-name titles: when
+// the second part looks like a person's name (2–4 capitalized words), it
+// is returned as the author and the rest stays the title ("Gramática
+// Latina · Com respostas"). Other titles come back unchanged.
+func SplitTitle(t string) (title, author string) {
+	parts := strings.Split(t, " - ")
+	if len(parts) < 2 || len(parts) > 4 {
+		return t, ""
+	}
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+		if parts[i] == "" {
+			return t, ""
+		}
+	}
+	if !looksLikeName(parts[1]) {
+		return t, ""
+	}
+	rest := append([]string{parts[0]}, parts[2:]...)
+	return strings.Join(rest, " · "), parts[1]
+}
+
+// looksLikeName: 2–4 words, each starting with a capital letter (particles
+// like "de", "da", "van" allowed between them), letters only.
+func looksLikeName(s string) bool {
+	words := strings.Fields(s)
+	if len(words) < 2 || len(words) > 5 {
+		return false
+	}
+	switch strings.ToLower(words[0]) { // titles start with articles; names don't
+	case "the", "a", "an", "o", "os", "as", "um", "uma", "el", "la", "los", "las", "le", "les", "der", "die", "das":
+		return false
+	}
+	for _, w := range words {
+		switch strings.ToLower(strings.Trim(w, ".")) {
+		case "guide", "edition", "edição", "volume", "vol", "book", "livro", "complete", "completo",
+			"introduction", "introdução", "manual", "handbook", "notes", "notas", "part", "parte":
+			return false
+		}
+	}
+	caps := 0
+	for i, w := range words {
+		for _, r := range w {
+			if !unicode.IsLetter(r) && r != '.' && r != '\'' {
+				return false
+			}
+		}
+		r, _ := utf8.DecodeRuneInString(w)
+		switch {
+		case unicode.IsUpper(r):
+			caps++
+		case i > 0 && i < len(words)-1 && len(w) <= 3: // "de", "da", "van"
+		default:
+			return false
+		}
+	}
+	return caps >= 2 && caps <= 4
 }

@@ -141,6 +141,19 @@ func NeedsOCR(doc *pdf.Document) bool {
 // Run writes a searchable copy of src to dst. Pages that already have text
 // are kept as they are. It can take minutes; cancel ctx to stop.
 func Run(ctx context.Context, src, dst string, langs []string) error {
+	return run(ctx, src, dst, langs, "--skip-text")
+}
+
+// Redo writes a copy of src to dst with every page read again from its
+// image, replacing the text layer it came with. It is for scans whose
+// pages are single images (see ScannedWithText): OCRmyPDF's --redo-ocr
+// mistakes an old scanner's text layer for typeset text and keeps it, so
+// the pages are rasterized and recognized anew (--force-ocr).
+func Redo(ctx context.Context, src, dst string, langs []string) error {
+	return run(ctx, src, dst, langs, "--force-ocr")
+}
+
+func run(ctx context.Context, src, dst string, langs []string, mode string) error {
 	bin, err := exec.LookPath("ocrmypdf")
 	if err != nil {
 		return ErrNotInstalled
@@ -161,7 +174,7 @@ func Run(ctx context.Context, src, dst string, langs []string) error {
 	}
 	defer os.RemoveAll(work)
 	cmd := exec.CommandContext(ctx, bin,
-		"--skip-text",          // leave pages that already have text alone
+		mode,                   // --skip-text: leave pages that have text alone
 		"--output-type", "pdf", // no PDF/A conversion: faster, needs no Ghostscript
 		"--optimize", "0", // keep the original images untouched
 		"--jobs", fmt.Sprint(max(1, runtime.NumCPU()-1)),

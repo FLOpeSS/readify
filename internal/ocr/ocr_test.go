@@ -195,3 +195,54 @@ func probeWord(t *testing.T, book string, page int) string {
 	}
 	return best
 }
+
+// TestRedoReplacesOldText: a scan that already has a (wrong) text layer is
+// read again: the copy's text comes from the page images.
+func TestRedoReplacesOldText(t *testing.T) {
+	book := os.Getenv("READER_TEST_PDF")
+	if book == "" {
+		t.Skip("READER_TEST_PDF not set")
+	}
+	langs, err := Languages()
+	if err != nil {
+		t.Skip(err)
+	}
+	word := probeWord(t, book, 10)
+	scan := scanOf(t, book, 10)
+	first := filepath.Join(t.TempDir(), "first.pdf")
+	if err := Run(context.Background(), scan, first, langs); err != nil {
+		t.Fatal(err)
+	}
+	d, err := pdf.Open(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ScannedWithText(d) {
+		t.Error("an OCR'd scan should be recognized as a scan with text")
+	}
+	firstText, _ := d.PageText(0)
+	d.Close()
+	again := filepath.Join(t.TempDir(), "again.pdf")
+	if err := Redo(context.Background(), first, again, langs); err != nil {
+		t.Fatal(err)
+	}
+	d, err = pdf.Open(again)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	text, _ := d.PageText(0)
+	if !strings.Contains(strings.ToLower(text), word) {
+		t.Errorf("redone text should contain %q: %.200q", word, text)
+	}
+	// One reading, not the old layer plus a new one.
+	if len(text) > len(firstText)*3/2 {
+		t.Errorf("redone text is %d bytes, the first reading %d: old text kept?", len(text), len(firstText))
+	}
+	if orig, _ := pdf.Open(book); orig != nil {
+		if ScannedWithText(orig) {
+			t.Error("a typeset book is not a scan")
+		}
+		orig.Close()
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gioui.org/app"
+	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -48,6 +49,7 @@ type book struct {
 	r      *render.Renderer
 	viewer *Viewer
 	title  string
+	author string // from the PDF, or read from a "Title - Author" file name
 
 	id      int64 // library ID
 	ann     annotUI
@@ -64,6 +66,7 @@ type book struct {
 	btnTabs   [3]widget.Clickable
 	tocList   widget.List
 	tocClicks []widget.Clickable
+	tocFrame  uint64 // last frame the contents were drawn (to scroll to the current chapter on opening)
 
 	searchEd        widget.Editor
 	searchDue       time.Time
@@ -246,6 +249,10 @@ func (a *App) openAt(path string, page int) {
 	} else {
 		log.Printf("library: %v", err)
 	}
+	b.author = strings.TrimSpace(doc.Author)
+	if b.author == "" {
+		b.title, b.author = librarian.SplitTitle(b.title)
+	}
 	b.r = render.New(doc, style, a.invalidate)
 	b.viewer = NewViewer(doc, b.r)
 	b.viewer.SetPosition(saved.Page, saved.Offset)
@@ -281,6 +288,7 @@ func (a *App) openAt(path string, page int) {
 		b.reflow.restore = &layout.Position{First: saved.ReflowAt, Offset: saved.ReflowOff}
 	}
 	b.ocr.isCopy = isCopy
+	b.ocr.noticeOff = saved.ScanNotice
 	a.checkScanned()
 	a.loadAnnots()
 	a.markDirty()
@@ -375,6 +383,7 @@ func (a *App) saveNow() {
 			PaceN:      b.pace.State().Samples,
 			ReflowOff:  b.reflow.list.Position.Offset,
 			PageCount:  b.doc.PageCount(),
+			ScanNotice: b.ocr.noticeOff,
 			Title:      b.title,
 			LastOpened: time.Now(),
 		})
@@ -779,6 +788,11 @@ func (a *App) layoutTOC(gtx layout.Context, pal palette) layout.Dimensions { // 
 		}
 	}
 	gtx.Constraints.Min = size
+	// Opening the contents shows where you are, not the top of the list.
+	if b.tocFrame+1 < a.frameN && active >= 0 {
+		b.tocList.Position = layout.Position{First: max(0, active-4)}
+	}
+	b.tocFrame = a.frameN
 	generated := len(b.doc.Outline()) == 0
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -786,8 +800,8 @@ func (a *App) layoutTOC(gtx layout.Context, pal palette) layout.Dimensions { // 
 				return layout.Dimensions{}
 			}
 			return layout.Inset{Left: 18, Right: 12, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				l := material.Caption(a.th, "Chapters detected from headings")
-				l.Color = pal.barMuted
+				l := material.Caption(a.th, fmt.Sprintf("%d sections, found in the book's headings", len(items)))
+				l.Color = pal.faint
 				return l.Layout(gtx)
 			})
 		}),
@@ -796,26 +810,63 @@ func (a *App) layoutTOC(gtx layout.Context, pal palette) layout.Dimensions { // 
 	return layout.Dimensions{Size: size}
 }
 
+// layoutTOCList draws the contents like a book's contents page: numbered
+// chapters get a column of numbers and their name on one line; the
+// current one is marked with a neutral fill and its number in the accent.
 func (a *App) layoutTOCList(gtx layout.Context, pal palette, items []pdf.OutlineItem, active int) layout.Dimensions {
 	b := a.book
+	numbered := false
+	for _, it := range items {
+		if it.Num != "" {
+			numbered = true
+			break
+		}
+	}
 	return material.List(a.th, &b.tocList).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
 		it := items[i]
 		if i >= len(b.tocClicks) {
 			return layout.Dimensions{}
 		}
 		c := &b.tocClicks[i]
+		on := i == active
 		return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
 				m := op.Record(gtx.Ops)
-				dims := layout.Inset{Top: 5, Bottom: 5, Left: unit.Dp(12 + 14*min(it.Depth, 6)), Right: 10}.Layout(gtx,
+				dims := layout.Inset{Top: 6, Bottom: 6, Left: unit.Dp(10 + 14*min(it.Depth, 6)), Right: 10}.Layout(gtx,
 					func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{}.Layout(gtx,
-							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-								l := material.Body2(a.th, it.Title)
-								l.MaxLines = 2
-								if i == active {
+						return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								if !numbered {
+									return layout.Dimensions{}
+								}
+								w := gtx.Dp(30)
+								gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
+								l := material.Caption(a.th, it.Num)
+								l.Color = pal.faint
+								if on {
 									l.Color = pal.accent
+									l.Font.Weight = font.SemiBold
+								}
+								return l.Layout(gtx)
+							}),
+							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+								title := it.Title
+								if it.Name != "" {
+									title = it.Name
+								}
+								l := material.Body2(a.th, title)
+								l.Color = pal.barFg
+								if it.Num == "" && numbered {
+									l.Color = pal.barMuted // front and back matter
+								}
+								if on {
+									l.Color = pal.barFg
+									l.Font.Weight = font.Medium
+								}
+								l.MaxLines = 2
+								if numbered {
+									l.MaxLines = 1
 								}
 								return l.Layout(gtx)
 							}),
@@ -824,21 +875,21 @@ func (a *App) layoutTOCList(gtx layout.Context, pal palette, items []pdf.Outline
 									return layout.Dimensions{}
 								}
 								l := material.Caption(a.th, "  "+strconv.Itoa(it.Page+1))
-								l.Color = pal.barMuted
+								l.Color = pal.faint
 								return l.Layout(gtx)
 							}),
 						)
 					})
 				call := m.Stop()
 				r := gtx.Dp(8)
-				switch {
-				case i == active:
-					paint.FillShape(gtx.Ops, pal.accentSoft, clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))
-				default:
+				if on {
+					paint.FillShape(gtx.Ops, pal.selected, clip.UniformRRect(image.Rectangle{Max: dims.Size}, r).Op(gtx.Ops))
+				} else {
 					a.hoverFill(gtx, c, image.Rectangle{Max: dims.Size}, r, pal)
 				}
 				pointer.CursorPointer.Add(gtx.Ops)
 				call.Add(gtx.Ops)
+				focusRing(gtx, c, dims.Size, r, pal)
 				return dims
 			})
 		})

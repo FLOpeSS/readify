@@ -23,6 +23,7 @@ type BookState struct {
 	PaceSPP    float64   `json:"paceSpp,omitempty"`   // learned reading pace (seconds per page)
 	PaceN      int       `json:"paceN,omitempty"`     // samples behind it
 	PageCount  int       `json:"pageCount"`
+	ScanNotice bool      `json:"scanNotice,omitempty"` // the "text from a scan" notice was dismissed
 	Title      string    `json:"title"`
 	LastOpened time.Time `json:"lastOpened"`
 }
