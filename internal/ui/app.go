@@ -255,6 +255,8 @@ func (a *App) openAt(path string, page int) {
 	}
 	b.r = render.New(doc, style, a.invalidate)
 	b.viewer = NewViewer(doc, b.r)
+	b.viewer.Invalidate = a.invalidate
+	b.viewer.Scanned = isCopy // an OCR copy is a scan; others are checked in the background
 	b.viewer.SetPosition(saved.Page, saved.Offset)
 	if page >= 0 {
 		b.viewer.GoToPage(page)

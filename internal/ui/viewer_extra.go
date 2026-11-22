@@ -307,7 +307,7 @@ func (v *Viewer) drawSpeaking(gtx layout.Context, st render.Style, accent color.
 	tint := accent
 	tint.A = 45
 	for _, r := range l.Rects(v.speakS, v.speakE) {
-		vr := v.normToView(v.speakPage, r, st)
+		vr := v.normToView(v.speakPage, v.snap(v.speakPage, r), st)
 		pad := vr.Dy() / 6
 		vr.Min.Y -= pad
 		vr.Max.Y += pad

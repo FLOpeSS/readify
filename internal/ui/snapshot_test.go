@@ -4,6 +4,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
 	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -105,6 +106,30 @@ func TestSnapshots(t *testing.T) {
 	a.chrome.lastMove = time.Now()
 	shot("2b-track-hover", 4)
 	a.chrome.trackHov = false
+
+	// a few words selected the way a double-click does
+	if v := a.book.viewer; v != nil {
+		p := v.CurrentPage()
+		if l := v.TextLayout(p); l != nil {
+			var words [][2]int
+			for k := 0; k < len(l.Chars); {
+				s, e := l.WordAt(k)
+				if e-s >= 4 {
+					words = append(words, [2]int{s, e})
+				}
+				k = max(e, k+1)
+			}
+			if len(words) > 20 {
+				v.selPage, v.selA, v.selF, v.hasSel = p, words[12][0], words[12][1], true
+				// a saved highlight too
+				v.SetMarks(map[int][]Mark{p: {{ID: 1, Rects: l.Rects(words[20][0], words[20][1]), Color: color.NRGBA{250, 210, 60, 110}}}}, nil)
+			}
+		}
+	}
+	a.chrome.lastMove = time.Now()
+	shot("2d-word-selected", 12)
+	a.book.viewer.hasSel = false
+	a.book.viewer.SetMarks(nil, nil)
 
 	// rest the pointer on the search button until its tooltip shows
 	router.Queue(pointer.Event{Kind: pointer.Move, Position: f32.Pt(W-189, 24), Source: pointer.Mouse})

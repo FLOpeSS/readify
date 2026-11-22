@@ -56,6 +56,12 @@ type textSel struct {
 	layoutWG      sync.WaitGroup
 	layoutClosed  bool
 
+	// Scanned pages: highlights snap to the printed words (see inkFor).
+	Scanned    bool
+	Invalidate func() // redraw when an ink map is ready
+	ink        map[int]*pdf.InkMask
+	inkPending map[int]bool
+
 	selPage     int
 	selA, selF  int // caret positions (char index boundaries) of anchor and focus
 	hasSel      bool
@@ -133,6 +139,47 @@ func (v *Viewer) storeLayout(i int, l *pdf.TextLayout) {
 		v.layouts = map[int]*pdf.TextLayout{} // simple bound; layouts are cheap to rebuild
 	}
 	v.layouts[i] = l
+}
+
+// snap fits a highlight rectangle of page i to the printed word under it
+// on scanned pages, whose text layer positions are often a little off.
+// Until the page's ink map is ready (it is made in the background) the
+// rectangle is drawn as the text layer has it.
+func (v *Viewer) snap(i int, r pdf.Rect) pdf.Rect {
+	if !v.Scanned {
+		return r
+	}
+	return v.inkFor(i).Snap(r) // nil-safe
+}
+
+func (v *Viewer) inkFor(i int) *pdf.InkMask {
+	v.layoutMu.Lock()
+	defer v.layoutMu.Unlock()
+	if m := v.ink[i]; m != nil || v.layoutClosed || v.inkPending[i] {
+		return m
+	}
+	if v.inkPending == nil {
+		v.inkPending = map[int]bool{}
+	}
+	v.inkPending[i] = true
+	v.layoutWG.Add(1)
+	go func() {
+		defer v.layoutWG.Done()
+		m, err := v.doc.InkMask(i, 120)
+		v.layoutMu.Lock()
+		delete(v.inkPending, i)
+		if err == nil {
+			if v.ink == nil || len(v.ink) > 8 {
+				v.ink = map[int]*pdf.InkMask{} // a few pages: highlights are near
+			}
+			v.ink[i] = m
+		}
+		v.layoutMu.Unlock()
+		if err == nil && v.Invalidate != nil {
+			v.Invalidate()
+		}
+	}()
+	return nil
 }
 
 // prefetchLayouts extracts the text of the given pages in the background,
@@ -347,7 +394,7 @@ func (v *Viewer) drawOverlays(gtx layout.Context, i, w, h int, st render.Style, 
 		col := m.Color
 		var bounds image.Rectangle
 		for _, r := range m.Rects {
-			sr := toScreen(r)
+			sr := toScreen(v.snap(i, r))
 			paint.FillShape(gtx.Ops, col, clip.UniformRRect(sr, gtx.Dp(2)).Op(gtx.Ops))
 			bounds = bounds.Union(sr)
 		}
@@ -371,7 +418,7 @@ func (v *Viewer) drawOverlays(gtx layout.Context, i, w, h int, st render.Style, 
 			sel.A = 80
 			var bounds image.Rectangle
 			for _, r := range l.Rects(s, e) {
-				sr := toScreen(r)
+				sr := toScreen(v.snap(i, r))
 				paint.FillShape(gtx.Ops, sel, clip.Rect(sr).Op())
 				bounds = bounds.Union(sr)
 			}

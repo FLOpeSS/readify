@@ -62,6 +62,7 @@ make uninstall    # removes the program; your library and notes stay
 - Reflow mode (V or “Reflow”): the book's text re-laid out as one column in your font (serif or sans), size, line spacing and width, in the current theme. Paragraphs, chapter headings, dialogue and words hyphenated across lines are rebuilt from the page layout; running headers, page numbers and margin text are dropped. Switching back and forth keeps your place, and each book remembers its mode
 - Scanned books are detected; “Make searchable” runs OCR (OCRmyPDF + Tesseract) to create a copy with a text layer in `~/.local/share/pdfreader/ocr/`, so search, selection, highlights, read aloud and reflow work on scans. The original file is never changed, and notes and reading position stay attached to it
 - Scans that came with a poor text layer (a scanner's own OCR, e.g. “comissllo” for “comissão”) are recognized by their pages being single pictures under the text. In Reflow a notice says so, with “Read the text again” (each page is read anew from its image) and “Page view”; it can be dismissed per book, and the same action stays in the ⋯ menu
+- On scanned books, selections and highlights snap to the printed words: the text layer's letter positions are often a little off the page image, so each highlight's ends are moved onto the word's ink (a gap as wide as a word space stops it)
 
 **Reading comfort**
 

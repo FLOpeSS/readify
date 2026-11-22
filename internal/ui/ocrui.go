@@ -166,6 +166,9 @@ func (a *App) pollOCR(gtx layout.Context) {
 		select {
 		case r := <-b.ocr.checkCh:
 			b.ocr.scanned, b.ocr.ocrText, b.ocr.installed, b.ocr.langs = r.scanned, r.ocrText, r.installed, r.langs
+			if r.ocrText {
+				b.viewer.Scanned = true // snap highlights to the printed words
+			}
 			b.ocr.checkCh = nil
 		default:
 		}
