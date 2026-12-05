@@ -19,13 +19,27 @@ var hyphenBreakRe = regexp.MustCompile(`(\p{L})-[ \t]*(?:\r\n|\r|\n)[ \t]*(\p{L}
 // single hyphenated word that must be rejoined.
 var softBreakRe = regexp.MustCompile(`(\p{L})[\x02\x{00ad}][ \t\r\n]*(\p{L})`)
 
+// repeatedHyphenRe matches a compound broken at its own hyphen, which
+// Portuguese repeats on the next line ("peço-\n-lhe"): one hyphen is kept.
+var repeatedHyphenRe = regexp.MustCompile(`(\p{L})-[ \t]*(?:\r\n|\r|\n)[ \t]*-(\p{L})`)
+
+// midHyphenRe matches a hyphenated word whose line break became a space
+// when the PDF was made ("galgá- lo", "trepava- lhe"): a word, '-', spaces,
+// a lowercase letter. Such hyphens are real (pronouns, compounds), so the
+// hyphen is kept. One-letter words ("puer, i- menino") and a capital after
+// ("I- Que") are lists and headings, not broken words.
+var midHyphenRe = regexp.MustCompile(`(\p{L}\p{L})-[ \t]+(\p{Ll})`)
+
 // normalizePageText prepares extracted page text for full-text indexing:
 //   - join words hyphenated across line breaks (including U+0002 / U+00AD breaks)
+//   - close up real hyphens split by a line break or a space ("galgá- lo")
 //   - strip control characters and stray U+0002 / U+00AD markers
 //   - collapse all whitespace runs (incl. \r, \n, \t, NBSP) into single spaces, trim
 func normalizePageText(s string) string {
+	s = repeatedHyphenRe.ReplaceAllString(s, "$1-$2")
 	s = hyphenBreakRe.ReplaceAllString(s, "$1$2")
 	s = softBreakRe.ReplaceAllString(s, "$1$2")
+	s = midHyphenRe.ReplaceAllString(s, "$1-$2")
 	s = strings.Map(func(r rune) rune {
 		switch {
 		case r == 0x02 || r == 0x00ad:
@@ -85,6 +99,7 @@ func buildFTSQuery(q string) string {
 	type term struct {
 		words  []string
 		phrase bool
+		joined bool // a hyphenated word: its parts, or written as one
 	}
 	var terms []term
 	unterminated := len(parts)%2 == 0 // odd number of quotes
@@ -95,8 +110,14 @@ func buildFTSQuery(q string) string {
 		}
 		if i%2 == 0 {
 			// unquoted text: each word is its own term
-			for _, w := range ws {
-				terms = append(terms, term{words: []string{w}})
+			for _, f := range strings.Fields(part) {
+				if hw := hyphenWords(f); hw != nil {
+					terms = append(terms, term{words: hw, joined: true})
+					continue
+				}
+				for _, w := range splitWords(f) {
+					terms = append(terms, term{words: []string{w}})
+				}
 			}
 			continue
 		}
@@ -118,19 +139,47 @@ func buildFTSQuery(q string) string {
 		if i > 0 {
 			b.WriteByte(' ')
 		}
-		b.WriteByte('"')
-		for j, w := range t.words {
-			if j > 0 {
-				b.WriteByte(' ')
-			}
-			b.WriteString(w)
+		last := i == len(terms)-1
+		if t.joined {
+			// "galgá-lo" is indexed as two words, or as one when a line
+			// break split it at the hyphen ("via-\nme" reads "viame")
+			b.WriteByte('(')
+			writePhrase(&b, t.words, " ", last)
+			b.WriteString(" OR ")
+			writePhrase(&b, t.words, "", last)
+			b.WriteByte(')')
+			continue
 		}
-		b.WriteByte('"')
-		if i == len(terms)-1 {
-			b.WriteByte('*')
-		}
+		writePhrase(&b, t.words, " ", last)
 	}
 	return b.String()
+}
+
+// writePhrase writes words as one quoted FTS5 phrase, a prefix match when
+// prefix is set.
+func writePhrase(b *strings.Builder, words []string, sep string, prefix bool) {
+	b.WriteByte('"')
+	b.WriteString(strings.Join(words, sep))
+	b.WriteByte('"')
+	if prefix {
+		b.WriteByte('*')
+	}
+}
+
+// hyphenWords returns the parts of a hyphenated word ("galgá-lo,"), or nil
+// when f is not one.
+func hyphenWords(f string) []string {
+	f = strings.TrimFunc(f, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	parts := strings.FieldsFunc(f, func(r rune) bool { return r == '-' || r == '‐' })
+	if len(parts) < 2 {
+		return nil
+	}
+	for _, p := range parts {
+		if ws := splitWords(p); len(ws) != 1 || ws[0] != p {
+			return nil
+		}
+	}
+	return parts
 }
 
 // snippetMarkers are control characters that cannot appear in indexed text

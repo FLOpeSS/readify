@@ -23,7 +23,7 @@ const pageShift = 20
 const pageMask = 1<<pageShift - 1
 
 // schemaVersion is the current database schema version (PRAGMA user_version).
-const schemaVersion = 4
+const schemaVersion = 5
 
 // bookTextDDL is the FTS5 schema. book_id and page are kept UNINDEXED only to
 // serve the JOIN and result columns; identity is encoded in the rowid.
@@ -172,6 +172,11 @@ func (db *DB) migrate() error {
 			return err
 		}
 	}
+	if version < 5 {
+		if err := db.migrateTo5(); err != nil {
+			return err
+		}
+	}
 	return db.ensureBookText()
 }
 
@@ -242,6 +247,25 @@ func (db *DB) migrateTo4() error {
 		return err
 	}
 	if _, err := tx.Exec(`PRAGMA user_version = 4`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// migrateTo5 records which version of the text each book was indexed
+// with (books.text_version, 0 for all so far), so the indexer redoes books
+// indexed before a change to normalizePageText while their old text stays
+// searchable.
+func (db *DB) migrateTo5() error {
+	tx, err := db.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`ALTER TABLE books ADD COLUMN text_version INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`PRAGMA user_version = 5`); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -493,9 +517,10 @@ func matchesFilter(b Book, filter string) bool {
 	return strings.Contains(foldForFilter(filepath.Base(b.Path)), filter)
 }
 
-// NeedsIndex returns books with zero IndexedAt, oldest AddedAt first.
+// NeedsIndex returns books with zero IndexedAt, or indexed by an older
+// textVersion, oldest AddedAt first.
 func (db *DB) NeedsIndex() ([]Book, error) {
-	rows, err := db.db.Query(`SELECT ` + bookCols + ` FROM books WHERE indexed_at = 0 ORDER BY added_at ASC, id ASC`)
+	rows, err := db.db.Query(`SELECT `+bookCols+` FROM books WHERE indexed_at = 0 OR text_version < ? ORDER BY added_at ASC, id ASC`, textVersion)
 	if err != nil {
 		return nil, err
 	}
