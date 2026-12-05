@@ -11,7 +11,8 @@ import (
 )
 
 // TestLibrarySnapshots renders the library's second round of views: the
-// "Reading now" line on the home band and the covers.
+// "Reading now" line on the home band and the covers, the focus ring and
+// the library's shortcut sheet.
 //
 //	SNAPSHOT_DIR=/tmp/shots READER_TEST_PDF=book.pdf go test ./internal/ui -run LibrarySnapshots -v
 func TestLibrarySnapshots(t *testing.T) {
@@ -42,4 +43,13 @@ func TestLibrarySnapshots(t *testing.T) {
 	shot("l01-home-continue", 8)
 	v.view, v.dirty = viewReading, true
 	shot("l02-reading-now", 8)
+
+	// keys: a cover in focus, then the library's shortcut sheet
+	v.view, v.dirty = viewAll, true
+	shot("tmp", 2)
+	v.keys.wantFocus = v.books[0].ID
+	shot("l03-focus-ring", 4)
+	a.chrome.help = true
+	shot("l04-library-help", 4)
+	a.chrome.help = false
 }

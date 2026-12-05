@@ -762,15 +762,20 @@ func (a *App) layoutMoreMenu(gtx layout.Context, pal palette) layout.Dimensions 
 // ---------------------------------------------------------------- help
 
 var shortcutGroups = []struct {
-	title string
-	keys  [][2]string
+	title   string
+	library bool // shown on the library screen, not in a book
+	keys    [][2]string
 }{
-	{"Reading", [][2]string{
+	{"Library", true, [][2]string{
+		{"Ctrl+K", "Search the library"}, {"Esc", "Clear the search"}, {"← → ↑ ↓", "Move between books"},
+		{"Enter", "Open the book"}, {"Ctrl+O", "Open a PDF"}, {"F11", "Full screen"}, {"?", "This help"},
+	}},
+	{"Reading", false, [][2]string{
 		{"J / K, ↓ / ↑", "Scroll"}, {"Space / PgDn", "Next screen"}, {"Shift+Space / PgUp", "Previous screen"}, {"→ / ←", "Next / previous page or spread (screen in Reflow)"},
 		{"Home / End", "Start / end of the book"}, {"Ctrl+G", "Go to page"}, {"V", "Reflow text on / off"}, {"S", "Two pages side by side"},
 		{"Ctrl + + / − / 0", "Zoom in / out / fit"}, {"D", "Next theme"}, {"C", "Crop margins"}, {"F11", "Full screen"},
 	}},
-	{"Tools", [][2]string{
+	{"Tools", false, [][2]string{
 		{"Ctrl+F", "Search this book"}, {"Enter / Shift+Enter, F3", "Next / previous match"}, {"T", "Contents"}, {"Ctrl+C", "Copy selection"}, {"Ctrl+B", "Bookmark page"},
 		{"H / 1–5", "Highlight (last color / a color)"}, {"N", "Highlight and add a note"}, {"Del · Ctrl+Z", "Delete highlight · undo"},
 		{"Ctrl+Enter / Esc", "Save the note"}, {"L", "Read aloud / pause"}, {"R", "Reading ruler (J/K move it)"}, {"Alt+← / →, Backspace", "Back / forward after a link"},
@@ -801,14 +806,21 @@ func (a *App) layoutHelp(gtx layout.Context, pal palette) {
 	done := a.appear(gtx, &c.help, gtx.Constraints.Max.Div(2))
 	defer done()
 	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X-gtx.Dp(32), gtx.Dp(640))
+		width := gtx.Dp(640)
+		if a.book == nil {
+			width = gtx.Dp(380) // one group
+		}
+		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X-gtx.Dp(32), width)
 		gtx.Constraints.Min = image.Point{}
 		return surfaceCard(gtx, pal, 16, elevPopover, func(gtx layout.Context) layout.Dimensions {
 			return layout.UniformInset(22).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				var cols []layout.FlexChild
-				for gi, g := range shortcutGroups {
+				for _, g := range shortcutGroups {
 					g := g
-					if gi > 0 {
+					if g.library != (a.book == nil) {
+						continue
+					}
+					if len(cols) > 0 {
 						cols = append(cols, layout.Rigid(layout.Spacer{Width: 28}.Layout))
 					}
 					cols = append(cols, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {

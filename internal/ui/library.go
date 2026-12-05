@@ -629,6 +629,7 @@ func (v *libraryView) layoutResults(gtx layout.Context, pal palette) layout.Dime
 	}
 	if len(v.titleHits) > 0 {
 		rows = append(rows, heading(fmt.Sprintf("Books (%d)", len(v.titleHits))))
+		v.keys.cols, v.keys.head, v.keys.list = cols, len(rows), &v.results
 		for r := 0; r < titleRows; r++ {
 			r := r
 			rows = append(rows, func(gtx layout.Context) layout.Dimensions {

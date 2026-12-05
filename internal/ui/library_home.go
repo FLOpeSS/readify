@@ -54,6 +54,7 @@ type homeUI struct {
 	reading int // number of books in progress
 	hl      hlView
 	labels  map[string]pdf.PageLabels // printed page numbers, by book
+	keys    gridKeys
 
 	btnReading, btnHighlights, btnResume, btnAdd, mOpenPDF, mAddFolder widget.Clickable
 	btnEmptyOpen, btnEmptyFolder                                       widget.Clickable
@@ -158,6 +159,7 @@ func (v *libraryView) updateHome(gtx layout.Context) {
 			gtx.Execute(key.FocusCmd{Tag: &v.searchEd})
 		}
 	}
+	v.handleGridKeys(gtx)
 }
 
 // ---------------------------------------------------------------- layout
@@ -192,6 +194,7 @@ func (v *libraryView) Layout(gtx layout.Context, pal palette) layout.Dimensions 
 	)
 	v.layoutAddMenu(gtx, pal)
 	v.layoutMenu(gtx, pal)
+	v.a.layoutHelp(gtx, pal)
 
 	// Track the pointer in window coordinates without stealing events,
 	// so the right-click menu opens where the click happened.
@@ -708,6 +711,7 @@ func (v *libraryView) layoutGrid(gtx layout.Context, pal palette) layout.Dimensi
 	}
 	empty := len(v.books) == 0
 	total := len(head) + rows
+	v.keys.cols, v.keys.head, v.keys.list = cols, len(head), &v.grid
 	if empty {
 		total++
 	}
@@ -946,6 +950,7 @@ func (v *libraryView) layoutCard(gtx layout.Context, pal palette, b library.Book
 
 	return c.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
+		v.focusCard(gtx, b, c)
 		dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				size := image.Pt(w, coverH)
@@ -962,7 +967,7 @@ func (v *libraryView) layoutCard(gtx layout.Context, pal palette, b library.Book
 				if f := a.hoverAmount(gtx, &c.click); f > 0 {
 					paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, uint8(28 * f)}, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(6)).Op(gtx.Ops))
 				}
-				focusRing(gtx, &c.click, d.Size, gtx.Dp(6), pal)
+				coverFocusRing(gtx, &c.click, d.Size, gtx.Dp(6), pal)
 				return d
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
