@@ -328,7 +328,7 @@ func (a *App) handleAnnotClicks(gtx layout.Context) {
 		if r.click.Clicked(gtx) {
 			if an, ok := u.byID[r.id]; ok {
 				a.goToRange(an.Page, an.Start, an.End)
-				if an.Kind == library.AnnotHighlight {
+				if an.Kind == library.AnnotHighlight && !b.reflow.on { // no popups in reflow
 					u.popup, u.popupID = popupMark, an.ID
 				}
 			}

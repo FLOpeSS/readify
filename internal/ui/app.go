@@ -286,8 +286,12 @@ func (a *App) openAt(path string, page int) {
 	b.reflow.list.Axis = layout.Vertical
 	a.buildReflow() // also finds chapters for books without a table of contents
 	if saved.Reflow {
-		a.toggleReflow() // reopen in reflow mode, at the saved place
-		b.reflow.restore = &layout.Position{First: saved.ReflowAt, Offset: saved.ReflowOff}
+		a.toggleReflow() // reopen in reflow mode
+		if page < 0 {
+			// at the saved place; a requested page (a highlight, a search
+			// hit) wins over it
+			b.reflow.restore = &layout.Position{First: saved.ReflowAt, Offset: saved.ReflowOff}
+		}
 	}
 	b.ocr.isCopy = isCopy
 	b.ocr.noticeOff = saved.ScanNotice
@@ -300,6 +304,9 @@ func (a *App) openAt(path string, page int) {
 func (a *App) closeBook() {
 	if a.book == nil {
 		return
+	}
+	if a.book.ann.noteFor != 0 {
+		a.saveNote() // a note being typed is kept, not dropped (Ctrl+W, Ctrl+O, the library button, closing the window)
 	}
 	a.saveNow()
 	// Close the document only after both background users are done with it:
@@ -578,6 +585,22 @@ func (a *App) handleKeys(gtx layout.Context) {
 			continue
 		}
 		ctrl := e.Modifiers.Contain(ctrlMod)
+		// While the note editor is open, the reader's shortcuts wait: a
+		// click on the toolbar can take focus from it, and the next letters
+		// typed would change the theme, open the contents, start reading
+		// aloud. Focus goes back to the note instead. Esc still cancels it;
+		// Ctrl+W and Ctrl+O save it as they close the book.
+		if b := a.book; b != nil && b.ann.noteFor != 0 {
+			if e.Name == key.NameEscape {
+				b.ann.noteFor = 0
+				gtx.Execute(key.FocusCmd{})
+				continue
+			}
+			if !(ctrl && (e.Name == "W" || e.Name == "O")) {
+				gtx.Execute(key.FocusCmd{Tag: &b.ann.noteEd})
+				continue
+			}
+		}
 		// While a text field has focus, Ctrl+C/Ctrl+B belong to it too.
 		if ctrl && (e.Name == "C" || e.Name == "B") && a.editorFocused(gtx) {
 			continue

@@ -167,6 +167,9 @@ func (v *libraryView) updateHome(gtx layout.Context) {
 	for _, r := range v.hlRows {
 		if r.click.Clicked(gtx) {
 			a.openAt(r.ann.Path, r.ann.Page)
+			if a.book != nil {
+				a.goToRange(r.ann.Page, r.ann.Start, r.ann.End)
+			}
 			return
 		}
 	}

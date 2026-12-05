@@ -64,6 +64,13 @@ func (a *App) toggleReflow() {
 	b := a.book
 	u := &b.reflow
 	v := b.viewer
+	// The page view's selection, popups and note editor don't exist in the
+	// other mode; left set they would pin the bars or copy hidden text.
+	if b.ann.noteFor != 0 {
+		a.saveNote()
+	}
+	b.ann.popup = popupNone
+	v.ClearSelection()
 	if u.on {
 		u.on = false
 		if blk, ok := a.reflowTopBlock(); ok && len(blk.Spans) > 0 {

@@ -2,8 +2,6 @@ package ui
 
 import (
 	"image"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,10 +10,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
-	"github.com/sneto/reader/internal/librarian"
-	"github.com/sneto/reader/internal/library"
 	"github.com/sneto/reader/internal/reflow"
-	"github.com/sneto/reader/internal/state"
 )
 
 // Page 4 ends chapter 7 and opens chapter 8 halfway down, like a novel.
@@ -106,23 +101,7 @@ func TestFirstBelow(t *testing.T) {
 // TestReflowArrowKeys: → and ← turn the screen in Reflow (they used to do
 // nothing there); Alt+arrows stay with link history.
 func TestReflowArrowKeys(t *testing.T) {
-	book := os.Getenv("READER_TEST_PDF")
-	if book == "" {
-		t.Skip("READER_TEST_PDF not set")
-	}
-	dir := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
-	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
-	store, _ := state.Load(filepath.Join(dir, "state.json"))
-	db, err := library.Open(filepath.Join(dir, "lib.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := &App{noMotion: true, th: newTheme(), store: store, db: db, openCh: make(chan string, 1), msgCh: make(chan string, 4)}
-	a.lib = librarian.New(db, func() {})
-	a.libView = newLibraryView(a)
-	t.Cleanup(func() { a.closeBookWait(); a.lib.Close(); db.Close() })
-
+	a, book := newTestApp(t)
 	a.openAt(book, 0)
 	a.toggleReflow()
 	for deadline := time.Now().Add(60 * time.Second); a.book.reflow.building && time.Now().Before(deadline); {
