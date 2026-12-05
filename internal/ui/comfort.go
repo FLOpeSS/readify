@@ -849,7 +849,9 @@ func (a *App) layoutDefinition(gtx layout.Context, pal palette) {
 				l.Color = pal.barMuted
 				return layout.Inset{Bottom: 8}.Layout(gtx, l.Layout)
 			}),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			// Rigid: the card is as tall as its definitions (up to maxH,
+			// then the list scrolls), not always maxH.
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return material.List(a.th, &c.defList).Layout(gtx, len(c.defEntries), func(gtx layout.Context, i int) layout.Dimensions {
 					e := c.defEntries[i]
 					var children []layout.FlexChild
