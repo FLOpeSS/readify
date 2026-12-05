@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,7 +13,8 @@ import (
 
 // TestLibrarySnapshots renders the library's second round of views: the
 // "Reading now" line on the home band and the covers, the focus ring and
-// the library's shortcut sheet, and the day's Review.
+// the library's shortcut sheet, the day's Review, and the week's reading
+// (on the home screen, l01) with the time spent on a book.
 //
 //	SNAPSHOT_DIR=/tmp/shots READER_TEST_PDF=book.pdf go test ./internal/ui -run LibrarySnapshots -v
 func TestLibrarySnapshots(t *testing.T) {
@@ -38,6 +40,10 @@ func TestLibrarySnapshots(t *testing.T) {
 	st.LastOpened = time.Now().AddDate(0, 0, -2)
 	st.PaceSPP, st.PaceN = 75, 12
 	a.store.SetBook(book, st)
+	// a week of reading, today the third longest
+	for i, m := range []int{20, 0, 45, 30, 0, 65, 25} {
+		_ = a.db.AddReading(book, time.Now().AddDate(0, 0, i-6), m*60, m/2)
+	}
 	v := a.libView
 	v.dirty = true
 	shot("l01-home-continue", 8)
@@ -52,6 +58,13 @@ func TestLibrarySnapshots(t *testing.T) {
 	a.chrome.help = true
 	shot("l04-library-help", 4)
 	a.chrome.help = false
+
+	// right-click on a cover: the time spent, above the menu
+	v.menuBook, v.menuAt = v.books[0].ID, image.Pt(330, 520)
+	v.menuRows = []*menuRow{{collID: 0}}
+	v.menuSpent = v.bookSpent(v.books[0].Path)
+	shot("l07-menu-time-spent", 4)
+	v.menuBook = 0
 
 	v.view, v.dirty = viewReview, true
 	shot("l05-review", 6)

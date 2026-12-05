@@ -50,13 +50,16 @@ const (
 type homeUI struct {
 	view int
 
-	all     []library.Book // every book, most recent first (for counts and the hero)
-	hero    *library.Book
-	reading int // number of books in progress
-	hl      hlView
-	review  reviewView
-	labels  map[string]pdf.PageLabels // printed page numbers, by book
-	keys    gridKeys
+	all       []library.Book // every book, most recent first (for counts and the hero)
+	hero      *library.Book
+	reading   int // number of books in progress
+	hl        hlView
+	review    reviewView
+	labels    map[string]pdf.PageLabels // printed page numbers, by book
+	keys      gridKeys
+	week      []library.ReadingDay // the last seven days of reading
+	spent     string               // time spent on the featured book
+	menuSpent string               // time spent on the book of the right-click menu
 
 	btnReview                                                          widget.Clickable
 	btnReading, btnHighlights, btnResume, btnAdd, mOpenPDF, mAddFolder widget.Clickable
@@ -92,6 +95,11 @@ func (v *libraryView) reloadHome() {
 				}
 			}
 		}
+	}
+	v.loadWeek()
+	v.spent = ""
+	if v.hero != nil {
+		v.spent = v.bookSpent(v.hero.Path)
 	}
 	if v.view == viewReading {
 		var books []library.Book
@@ -700,10 +708,18 @@ func (v *libraryView) layoutGrid(gtx layout.Context, pal palette) layout.Dimensi
 					)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if v.view != viewAll || v.coll != 0 {
+						return layout.Dimensions{}
+					}
+					return v.layoutWeek(gtx, pal)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if showHero {
 						return layout.Dimensions{} // the sort sits above the grid instead
 					}
-					return a.segmented(gtx, v.btnSort[:], []string{"Recent", "Title", "Added"}, int(v.sort), false, pal)
+					return layout.Inset{Left: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return a.segmented(gtx, v.btnSort[:], []string{"Recent", "Title", "Added"}, int(v.sort), false, pal)
+					})
 				}),
 			)
 		})
@@ -844,6 +860,14 @@ func (v *libraryView) layoutHero(gtx layout.Context, pal palette) layout.Dimensi
 							l := material.Caption(a.th, meta)
 							l.Color = soft
 							return l.Layout(gtx)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if v.spent == "" {
+								return layout.Dimensions{}
+							}
+							l := material.Caption(a.th, v.spent)
+							l.Color = soft
+							return layout.Inset{Top: 2}.Layout(gtx, l.Layout)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Top: 20}.Layout(gtx, a.pillButton(&v.btnResume, icOpenBook, "Resume reading", white, from))

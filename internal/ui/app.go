@@ -103,7 +103,8 @@ type App struct {
 	lib     *librarian.Librarian
 	libView *libraryView
 
-	book *book
+	book  *book
+	clock readingClock // reading statistics of the open book
 
 	openCh   chan string
 	msgCh    chan string // messages from background goroutines
@@ -328,6 +329,7 @@ func (a *App) closeBook() {
 		a.saveNote() // a note being typed is kept, not dropped (Ctrl+W, Ctrl+O, the library button, closing the window)
 	}
 	a.saveNow()
+	a.stopReading(time.Now())
 	a.rememberChapters()
 	// Close the document only after both background users are done with it:
 	// the render worker (Close waits for an in-flight render) and the margin
@@ -547,6 +549,7 @@ func (a *App) frame(gtx layout.Context) {
 	} else {
 		a.layoutReader(gtx, pal)
 		a.book.pace.Observe(a.book.viewer.CurrentPage(), gtx.Now)
+		a.trackReading(gtx.Now)
 		if a.book.viewer.TakeMoved() {
 			a.markDirty()
 		}
