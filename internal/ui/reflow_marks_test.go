@@ -104,7 +104,8 @@ func reflowWord(t *testing.T, h *appHarness) (f32.Point, int, int, int) {
 			}
 			if !letter && start >= 0 {
 				if k-start >= 6 {
-					regs := sel.Regions(start, k, nil)
+					lead := u.sel.lead[i]
+					regs := sel.Regions(start+lead, k+lead, nil)
 					if len(regs) == 1 {
 						r := regs[0].Bounds.Add(u.sel.origin[i]).Add(image.Pt(0, top))
 						if r.Min.Y > 100 && r.Max.Y < h.size.Y-100 {
@@ -125,8 +126,19 @@ func reflowWord(t *testing.T, h *appHarness) (f32.Point, int, int, int) {
 // shows the popup; a color makes an ordinary page highlight of that word,
 // drawn in Reflow, and clicking it opens its popup.
 func TestReflowHighlight(t *testing.T) {
+	t.Run("spaced", func(t *testing.T) { testReflowHighlight(t, false) })
+	t.Run("indented", func(t *testing.T) { testReflowHighlight(t, true) })
+}
+
+func testReflowHighlight(t *testing.T, indent bool) {
 	h := reflowHarness(t)
 	a := h.a
+	if indent {
+		a.prefs.ReflowIndent = true
+		for range 3 {
+			h.frame()
+		}
+	}
 	p, blk, lo, hi := reflowWord(t, h)
 	word := string([]rune(a.book.reflow.blocks[blk].Text)[lo:hi])
 

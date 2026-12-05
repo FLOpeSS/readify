@@ -13,21 +13,22 @@ import (
 
 // BookState records a reading position for a single book.
 type BookState struct {
-	Page       int       `json:"page"`            // page at the top edge of the view (the scroll anchor, with Offset)
-	Shown      int       `json:"shown,omitempty"` // page the reader showed as current, 1-based (0 = not recorded)
-	Offset     float64   `json:"offset"`
-	Zoom       float64   `json:"zoom"`
-	Crop       bool      `json:"crop"`
-	Spread     bool      `json:"spread,omitempty"`    // two pages side by side
-	Reflow     bool      `json:"reflow,omitempty"`    // reading in reflow mode
-	ReflowAt   int       `json:"reflowAt,omitempty"`  // first visible reflow block
-	ReflowOff  int       `json:"reflowOff,omitempty"` // pixels scrolled into it
-	PaceSPP    float64   `json:"paceSpp,omitempty"`   // learned reading pace (seconds per page)
-	PaceN      int       `json:"paceN,omitempty"`     // samples behind it
-	PageCount  int       `json:"pageCount"`
-	ScanNotice bool      `json:"scanNotice,omitempty"` // the "text from a scan" notice was dismissed
-	Title      string    `json:"title"`
-	LastOpened time.Time `json:"lastOpened"`
+	Page       int         `json:"page"`            // page at the top edge of the view (the scroll anchor, with Offset)
+	Shown      int         `json:"shown,omitempty"` // page the reader showed as current, 1-based (0 = not recorded)
+	Offset     float64     `json:"offset"`
+	Zoom       float64     `json:"zoom"`
+	Crop       bool        `json:"crop"`
+	Spread     bool        `json:"spread,omitempty"`    // two pages side by side
+	Reflow     bool        `json:"reflow,omitempty"`    // reading in reflow mode
+	ReflowAt   int         `json:"reflowAt,omitempty"`  // first visible reflow block
+	ReflowOff  int         `json:"reflowOff,omitempty"` // pixels scrolled into it
+	PaceSPP    float64     `json:"paceSpp,omitempty"`   // learned reading pace (seconds per page)
+	PaceN      int         `json:"paceN,omitempty"`     // samples behind it
+	PageCount  int         `json:"pageCount"`
+	ScanNotice bool        `json:"scanNotice,omitempty"` // the "text from a scan" notice was dismissed
+	Typo       *Typography `json:"typo,omitempty"`       // this book's Reflow text settings
+	Title      string      `json:"title"`
+	LastOpened time.Time   `json:"lastOpened"`
 }
 
 // Prefs holds application preferences.
@@ -41,8 +42,22 @@ type Prefs struct {
 	ReflowLine  float64 `json:"reflowLine,omitempty"`  // line height multiplier
 	ReflowWidth float64 `json:"reflowWidth,omitempty"` // column width in dp
 	ReflowSans  bool    `json:"reflowSans,omitempty"`
+	// ReflowMeasure is the column width in characters (it replaces
+	// ReflowWidth, kept to carry an old choice over).
+	ReflowMeasure float64 `json:"reflowMeasure,omitempty"`
+	ReflowIndent  bool    `json:"reflowIndent,omitempty"` // first-line indents, no space between paragraphs
 	// HighlightColor is the last highlight color picked (H uses it).
 	HighlightColor int `json:"highlightColor,omitempty"`
+}
+
+// Typography is how Reflow sets a book's text. Each book keeps its own,
+// and a book read for the first time starts from the last one used.
+type Typography struct {
+	Size    float64 `json:"size,omitempty"`    // sp
+	Line    float64 `json:"line,omitempty"`    // line height multiplier
+	Measure float64 `json:"measure,omitempty"` // column width in characters
+	Sans    bool    `json:"sans,omitempty"`
+	Indent  bool    `json:"indent,omitempty"`
 }
 
 // RecentEntry is a book state paired with its on-disk path.

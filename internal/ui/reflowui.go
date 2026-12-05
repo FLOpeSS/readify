@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"log"
+	"strings"
 	"sync/atomic"
 
 	"gioui.org/font"
@@ -14,6 +15,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -57,8 +59,8 @@ func (a *App) reflowDefaults() {
 	if p.ReflowLine == 0 {
 		p.ReflowLine = 1.5
 	}
-	if p.ReflowWidth == 0 {
-		p.ReflowWidth = 680
+	if p.ReflowMeasure == 0 {
+		p.ReflowMeasure = measureFromWidth(p.ReflowWidth)
 	}
 }
 
@@ -311,7 +313,9 @@ func (a *App) layoutReflow(gtx layout.Context, pal palette) layout.Dimensions {
 		u.padNext = false
 		u.list.Position.Offset -= pad
 	}
-	colW := min(gtx.Dp(unit.Dp(p.ReflowWidth)), size.X-gtx.Dp(48))
+	// Whole words wrap, so full lines hold about 10% fewer characters
+	// than the column fits: widen it by that to keep the chosen measure.
+	colW := min(int(1.1*p.ReflowMeasure*a.charWidth(gtx, face, unit.Sp(p.ReflowSize))), size.X-gtx.Dp(48))
 	side := (size.X - colW) / 2
 
 	lst := material.List(a.th, &u.list)
@@ -367,7 +371,8 @@ func (a *App) reflowBlock(gtx layout.Context, i, side int, face font.Typeface, i
 		in.Bottom = unit.Dp(bottomBarH + 24)
 	}
 	sz := unit.Sp(p.ReflowSize)
-	l := material.Label(a.th, sz, blk.Text)
+	lead := a.reflowLead(i)
+	l := material.Label(a.th, sz, strings.Repeat("\u2003", lead)+blk.Text)
 	l.Font.Typeface = face
 	l.Color = ink
 	l.LineHeightScale = float32(p.ReflowLine)
@@ -375,7 +380,7 @@ func (a *App) reflowBlock(gtx layout.Context, i, side int, face font.Typeface, i
 	l.SelectionColor.A = 70
 	sel := a.reflowSelectable(i)
 	l.State = sel
-	text := func(gtx layout.Context) layout.Dimensions {
+	body := func(gtx layout.Context) layout.Dimensions {
 		m := op.Record(gtx.Ops)
 		d := l.Layout(gtx)
 		call := m.Stop()
@@ -384,19 +389,28 @@ func (a *App) reflowBlock(gtx layout.Context, i, side int, face font.Typeface, i
 		return d
 	}
 	bottom := unit.Dp(p.ReflowSize * 0.9)
+	if p.ReflowIndent && i+1 < len(u.blocks) && a.reflowLead(i+1) > 0 {
+		// The next paragraph is marked by its indent; this small gap keeps
+		// the step from line to line even across the break.
+		bottom = unit.Dp(p.ReflowSize * 0.08)
+	}
 	textIn := layout.Inset{Bottom: bottom}
 	if blk.Kind == reflow.Heading {
+		// A chapter opening: centred, with room above, as a book sets it.
 		l.TextSize = sz * 1.45
 		l.Font.Weight = font.SemiBold
 		l.LineHeightScale = 1.25
-		textIn.Top = unit.Dp(p.ReflowSize * 1.6)
+		l.Alignment = text.Middle
+		textIn.Top = unit.Dp(p.ReflowSize * 2.6)
+		textIn.Bottom = unit.Dp(p.ReflowSize * 1.3)
 	}
 	if u.sel.origin == nil {
-		u.sel.origin = map[int]image.Point{}
+		u.sel.origin, u.sel.lead = map[int]image.Point{}, map[int]int{}
 	}
+	u.sel.lead[i] = lead
 	u.sel.origin[i] = image.Pt(gtx.Dp(in.Left), gtx.Dp(in.Top)+gtx.Dp(textIn.Top))
 	return in.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return textIn.Layout(gtx, text)
+		return textIn.Layout(gtx, body)
 	})
 }
 

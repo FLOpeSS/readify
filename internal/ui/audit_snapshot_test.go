@@ -164,6 +164,9 @@ func TestAuditSnapshots(t *testing.T) {
 		visible()
 		shot("a13-reflow-chapter-jump", 10)
 		t.Logf("reflow jump to %q (page %d)", ch.Title, ch.Page+1)
+		a.prefs.ReflowIndent = true
+		shot("a13b-reflow-indented", 6)
+		a.prefs.ReflowIndent = false
 		a.toggleReflow()
 	}
 

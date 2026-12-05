@@ -35,6 +35,7 @@ type reflowSel struct {
 	sels     map[int]*widget.Selectable // per block laid out
 	src      map[int][]srcPos           // per block, built on first use
 	origin   map[int]image.Point        // text's top-left inside its block
+	lead     map[int]int                // runes shown before a block's text (an indent)
 	selBlock int                        // block holding the selection, -1 none
 	ptrTag   tag
 	release  *f32.Point // a release to act on after the text is laid out
@@ -213,9 +214,10 @@ func (a *App) drawReflowMarks(gtx layout.Context, i int, sel *widget.Selectable,
 		return src
 	}
 	var regs []widget.Region
+	lead := u.sel.lead[i]
 	fill := func(runs [][2]int, col color.NRGBA, id int64) {
 		for _, run := range runs {
-			regs = sel.Regions(run[0], run[1], regs[:0])
+			regs = sel.Regions(run[0]+lead, run[1]+lead, regs[:0])
 			for _, rg := range regs {
 				r := rg.Bounds
 				// a little less than the line box, so marked lines don't merge
@@ -376,7 +378,8 @@ func (a *App) reflowSelection() ([]pageRange, bool) {
 		return nil, false
 	}
 	lo, hi := s.Selection()
-	rs := rangesOf(a.reflowSrc(u.selBlock), min(lo, hi), max(lo, hi))
+	lead := u.lead[u.selBlock]
+	rs := rangesOf(a.reflowSrc(u.selBlock), min(lo, hi)-lead, max(lo, hi)-lead)
 	return rs, len(rs) > 0
 }
 

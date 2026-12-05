@@ -108,6 +108,7 @@ type App struct {
 	openCh   chan string
 	msgCh    chan string // messages from background goroutines
 	choosing bool
+	charW    map[charWKey]float64 // average character width per font and size (Reflow's column)
 	errMsg   string
 	errUntil time.Time
 	undo     func() // what the toast's Undo button (and Ctrl+Z) does
@@ -283,6 +284,7 @@ func (a *App) openAt(path string, page int) {
 		b.viewer.Zoom = saved.Zoom
 	}
 	b.viewer.Spread = saved.Spread
+	a.useTypo(saved.Typo) // this book's Reflow text settings
 	b.tocList.Axis = layout.Vertical
 	b.hitsList.Axis = layout.Vertical
 	b.searchEd = widget.Editor{SingleLine: true}
@@ -448,6 +450,7 @@ func (a *App) saveNow() {
 			ReflowOff:  b.reflow.list.Position.Offset,
 			PageCount:  b.doc.PageCount(),
 			ScanNotice: b.ocr.noticeOff,
+			Typo:       a.typo(),
 			Title:      b.title,
 			LastOpened: time.Now(),
 		})

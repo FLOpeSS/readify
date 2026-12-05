@@ -70,6 +70,7 @@ type chromeUI struct {
 	cropToggle    widget.Clickable
 	spreadToggle  widget.Clickable
 	rulerToggle   widget.Clickable
+	indentToggle  widget.Clickable
 	sizeDown      widget.Clickable
 	sizeUp        widget.Clickable
 	fontClicks    [2]widget.Clickable
@@ -82,7 +83,6 @@ type chromeUI struct {
 
 var (
 	reflowSpacings = []float64{1.3, 1.5, 1.8}
-	reflowWidths   = []float64{540, 680, 900}
 )
 
 // ---------------------------------------------------------------- visibility
@@ -704,7 +704,11 @@ func (a *App) layoutTextPanel(gtx layout.Context, pal palette) layout.Dimensions
 			gap,
 			label("Column"),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.segmented(gtx, c.widthClicks[:], []string{"Narrow", "Medium", "Wide"}, nearest(reflowWidths, p.ReflowWidth), true, pal)
+				return a.segmented(gtx, c.widthClicks[:], []string{"Narrow", "Medium", "Wide"}, nearest(reflowMeasures, p.ReflowMeasure), true, pal)
+			}),
+			layout.Rigid(layout.Spacer{Height: 8}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return a.toggleRow(gtx, &c.indentToggle, "Indent paragraphs", p.ReflowIndent, pal)
 			}),
 		)
 	}
@@ -935,6 +939,10 @@ func (a *App) handleChromeClicks(gtx layout.Context) bool {
 	if c.cropToggle.Clicked(gtx) {
 		a.setStyle(func(s *render.Style) { s.Crop = !s.Crop })
 	}
+	if c.indentToggle.Clicked(gtx) {
+		a.prefs.ReflowIndent = !a.prefs.ReflowIndent
+		a.markDirty()
+	}
 	if c.rulerToggle.Clicked(gtx) {
 		v.Ruler = !v.Ruler
 	}
@@ -961,7 +969,7 @@ func (a *App) handleChromeClicks(gtx layout.Context) bool {
 	}
 	for i := range c.widthClicks {
 		if c.widthClicks[i].Clicked(gtx) {
-			p.ReflowWidth = reflowWidths[i]
+			p.ReflowMeasure = reflowMeasures[i]
 			a.markDirty()
 		}
 	}
