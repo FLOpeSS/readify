@@ -2,13 +2,20 @@ package ui
 
 import (
 	"image"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
 
+	"github.com/sneto/reader/internal/librarian"
+	"github.com/sneto/reader/internal/library"
 	"github.com/sneto/reader/internal/reflow"
+	"github.com/sneto/reader/internal/state"
 )
 
 // Page 4 ends chapter 7 and opens chapter 8 halfway down, like a novel.
@@ -93,5 +100,55 @@ func TestFirstBelow(t *testing.T) {
 		if got := firstBelow(c.pos, h, 48); got != c.want {
 			t.Errorf("firstBelow(%+v) = %d, want %d", c.pos, got, c.want)
 		}
+	}
+}
+
+// TestReflowArrowKeys: → and ← turn the screen in Reflow (they used to do
+// nothing there); Alt+arrows stay with link history.
+func TestReflowArrowKeys(t *testing.T) {
+	book := os.Getenv("READER_TEST_PDF")
+	if book == "" {
+		t.Skip("READER_TEST_PDF not set")
+	}
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
+	store, _ := state.Load(filepath.Join(dir, "state.json"))
+	db, err := library.Open(filepath.Join(dir, "lib.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{noMotion: true, th: newTheme(), store: store, db: db, openCh: make(chan string, 1), msgCh: make(chan string, 4)}
+	a.lib = librarian.New(db, func() {})
+	a.libView = newLibraryView(a)
+	t.Cleanup(func() { a.closeBookWait(); a.lib.Close(); db.Close() })
+
+	a.openAt(book, 0)
+	a.toggleReflow()
+	for deadline := time.Now().Add(60 * time.Second); a.book.reflow.building && time.Now().Before(deadline); {
+		a.pollReflow()
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !a.book.reflow.on {
+		t.Skip("no text to reflow")
+	}
+	var ops op.Ops
+	gtx := layout.Context{Ops: &ops, Constraints: layout.Exact(image.Pt(900, 700)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
+	u := &a.book.reflow
+	u.list.Position = layout.Position{First: 0}
+
+	if !a.reflowKey(key.Event{Name: key.NameRightArrow, State: key.Press}, gtx) {
+		t.Fatal("→ not handled in reflow")
+	}
+	if off := u.list.Position.Offset; off < 500 {
+		t.Errorf("→ scrolled %d px, want about a screen (630)", off)
+	}
+	a.reflowKey(key.Event{Name: key.NameLeftArrow, State: key.Press}, gtx)
+	if off := u.list.Position.Offset; off != 0 {
+		t.Errorf("← after → left the text at %d px, want back at 0", off)
+	}
+	a.reflowKey(key.Event{Name: key.NameRightArrow, Modifiers: key.ModAlt, State: key.Press}, gtx)
+	if off := u.list.Position.Offset; off != 0 {
+		t.Errorf("Alt+→ scrolled the reflow text to %d px", off)
 	}
 }

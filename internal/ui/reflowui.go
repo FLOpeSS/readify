@@ -374,6 +374,9 @@ func (a *App) reflowKey(e key.Event, gtx layout.Context) bool {
 	page := screen * 9 / 10
 	u := &a.book.reflow
 	ctrl := e.Modifiers.Contain(ctrlMod)
+	if e.Modifiers.Contain(key.ModAlt) {
+		return true // Alt+←/→ follow link history: page view only
+	}
 	switch e.Name {
 	case "J", key.NameDownArrow:
 		a.reflowScroll(line * 2)
@@ -385,9 +388,9 @@ func (a *App) reflowKey(e key.Event, gtx layout.Context) bool {
 		} else {
 			a.reflowScroll(page)
 		}
-	case key.NamePageDown:
-		a.reflowScroll(page)
-	case key.NamePageUp:
+	case key.NamePageDown, key.NameRightArrow:
+		a.reflowScroll(page) // → turns the screen, as in every reflowing reader
+	case key.NamePageUp, key.NameLeftArrow:
 		a.reflowScroll(-page)
 	case key.NameHome:
 		u.list.Position = layout.Position{}
@@ -408,8 +411,8 @@ func (a *App) reflowKey(e key.Event, gtx layout.Context) bool {
 		a.markDirty()
 	case "0":
 		return ctrl // fit width: page view only
-	case key.NameLeftArrow, key.NameRightArrow, key.NameDeleteBackward, "R":
-		return true // page turns, link history, ruler: page view only
+	case key.NameDeleteBackward, "R":
+		return true // link history, ruler: page view only
 	case "C":
 		return !ctrl // crop margins: page view only (Ctrl+C copy is harmless)
 	default:
