@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
@@ -328,45 +329,69 @@ func (a *App) handleAnnotClicks(gtx layout.Context) {
 	u.exportNow = false
 	if want && !u.exporting && len(u.annots) > 0 {
 		u.exporting = true
-		name := strings.Map(func(r rune) rune {
-			if strings.ContainsRune(`/\:*?"<>|`, r) {
-				return '-'
-			}
-			return r
-		}, b.title) + ".md"
-		home, _ := os.UserHomeDir()
-		go func(ch chan<- string) {
-			out, err := exec.Command("zenity", "--file-selection", "--save", "--confirm-overwrite",
-				"--title=Export notes", "--filename="+filepath.Join(home, name),
-				"--file-filter=Markdown | *.md").Output()
-			if errors.Is(err, exec.ErrNotFound) {
-				// flash touches UI state; hand the message to the UI goroutine
-				a.msgCh <- "No save dialog found: install zenity to export notes"
-			}
-			if err != nil {
-				ch <- ""
-			} else {
-				ch <- strings.TrimSpace(string(out))
-			}
-			a.invalidate()
-		}(u.exportCh)
+		a.askSavePath(b.title, u.exportCh)
+	}
+	if u.notes.btnCopyMD.Clicked(gtx) && len(u.annots) > 0 {
+		if md, err := a.bookMarkdown(); err != nil {
+			a.flash("Copy failed: " + err.Error())
+		} else {
+			a.copyText(gtx, md)
+		}
 	}
 }
 
-func (a *App) export(path string) {
-	b := a.book
-	var chapters []library.ExportChapter
-	for _, it := range b.contents() { // the detected chapters too, as the Contents tab shows
-		if it.Page >= 0 {
-			chapters = append(chapters, library.ExportChapter{Title: it.Title, Page: it.Page, Depth: it.Depth})
+// askSavePath asks where to save a book's notes (a Markdown file named
+// after title) and sends the path, or "" when cancelled, on ch.
+func (a *App) askSavePath(title string, ch chan<- string) {
+	name := strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`/\:*?"<>|`, r) {
+			return '-'
 		}
-	}
+		return r
+	}, title) + ".md"
+	home, _ := os.UserHomeDir()
+	go func() {
+		out, err := exec.Command("zenity", "--file-selection", "--save", "--confirm-overwrite",
+			"--title=Export notes", "--filename="+filepath.Join(home, name),
+			"--file-filter=Markdown | *.md").Output()
+		if errors.Is(err, exec.ErrNotFound) {
+			// flash touches UI state; hand the message to the UI goroutine
+			a.msgCh <- "No save dialog found: install zenity to export notes"
+		}
+		if err != nil {
+			ch <- ""
+		} else {
+			ch <- strings.TrimSpace(string(out))
+		}
+		a.invalidate()
+	}()
+}
+
+// notesMarkdown is a book's notes as exported: front matter, then the
+// highlights by chapter and the bookmarks.
+func notesMarkdown(m library.ExportMeta, chapters []library.ExportChapter, anns []library.Annotation, pageName func(int) string) (string, error) {
 	var buf bytes.Buffer
-	if err := library.ExportMarkdownPages(&buf, b.title, b.author, chapters, b.ann.annots, a.pageName); err != nil {
-		a.flash("Export failed: " + err.Error())
-		return
+	if m.Exported.IsZero() {
+		m.Exported = time.Now()
 	}
-	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+	err := library.ExportNotes(&buf, m, chapters, anns, pageName)
+	return buf.String(), err
+}
+
+// bookMarkdown is the open book's notes as Markdown.
+func (a *App) bookMarkdown() (string, error) {
+	b := a.book
+	m := library.ExportMeta{Title: b.title, Author: b.author, Source: b.doc.Path}
+	// the detected chapters too, as the Contents tab shows
+	return notesMarkdown(m, b.chapterList(), b.ann.annots, a.pageName)
+}
+
+func (a *App) export(path string) {
+	md, err := a.bookMarkdown()
+	if err == nil {
+		err = os.WriteFile(path, []byte(md), 0o644)
+	}
+	if err != nil {
 		a.flash("Export failed: " + err.Error())
 		return
 	}

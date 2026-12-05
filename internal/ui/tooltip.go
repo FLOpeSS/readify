@@ -56,6 +56,14 @@ func (a *App) tooltip(c *widget.Clickable) (label, keys string, align tipAlign, 
 	case &ch.btnMore:
 		return "More", "", tipEnd, true
 	}
+	if b := a.book; b != nil {
+		switch c {
+		case &b.ann.notes.btnCopyMD:
+			return "Copy as Markdown", "", tipEnd, true
+		case &b.ann.btnExport:
+			return "Export notes…", "", tipEnd, true
+		}
+	}
 	return "", "", 0, false
 }
 
