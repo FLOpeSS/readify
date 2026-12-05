@@ -85,8 +85,14 @@ func TestDefaultUntilThreeSamples(t *testing.T) {
 	approx(t, tr.SecondsPerPage(), DefaultSecondsPerPage)
 	tr.Observe(2, base.Add(120*time.Second))
 	approx(t, tr.SecondsPerPage(), DefaultSecondsPerPage)
+	if tr.Learned() {
+		t.Error("Learned after 2 samples")
+	}
 	tr.Observe(3, base.Add(180*time.Second))
 	approx(t, tr.SecondsPerPage(), 60)
+	if !tr.Learned() {
+		t.Error("not Learned after 3 samples")
+	}
 }
 
 func TestStateRestoreRoundTrip(t *testing.T) {

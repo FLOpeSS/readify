@@ -29,7 +29,7 @@ import (
 	"github.com/sneto/reader/internal/imgproc"
 	"github.com/sneto/reader/internal/librarian"
 	"github.com/sneto/reader/internal/library"
-	"github.com/sneto/reader/internal/pace"
+	"github.com/sneto/reader/internal/pdf"
 	"github.com/sneto/reader/internal/state"
 )
 
@@ -53,6 +53,7 @@ type homeUI struct {
 	hero    *library.Book
 	reading int // number of books in progress
 	hl      hlView
+	labels  map[string]pdf.PageLabels // printed page numbers, by book
 
 	btnReading, btnHighlights, btnResume, btnAdd, mOpenPDF, mAddFolder widget.Clickable
 	btnEmptyOpen, btnEmptyFolder                                       widget.Clickable
@@ -76,7 +77,7 @@ func (a *App) progress(b library.Book) (frac float64, st state.BookState, starte
 func (v *libraryView) reloadHome() {
 	a := v.a
 	all, _ := a.db.Books(library.Query{Sort: library.SortRecent})
-	v.all, v.hero, v.reading = all, nil, 0
+	v.all, v.hero, v.reading, v.labels = all, nil, 0, nil
 	for i := range all {
 		_, _, started, finished := a.progress(all[i])
 		if started && !finished {
@@ -297,7 +298,7 @@ func (v *libraryView) layoutSidebar(gtx layout.Context, pal palette) layout.Dime
 	paint.FillShape(gtx.Ops, pal.line, clip.Rect{Max: image.Pt(w, 1)}.Op())
 	tg := gtx
 	tg.Constraints = layout.Exact(image.Pt(w, themeH))
-	layout.Inset{Left: 18, Right: 14}.Layout(tg, func(gtx layout.Context) layout.Dimensions {
+	layout.Inset{Left: 18, Right: 10}.Layout(tg, func(gtx layout.Context) layout.Dimensions {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return v.themeRow(gtx, pal)
@@ -318,7 +319,7 @@ func (v *libraryView) themeRow(gtx layout.Context, pal palette) layout.Dimension
 				for i, t := range allThemes {
 					i, t := i, t
 					if i > 0 {
-						kids = append(kids, layout.Rigid(layout.Spacer{Width: 6}.Layout))
+						kids = append(kids, layout.Rigid(layout.Spacer{Width: 2}.Layout))
 					}
 					kids = append(kids, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return v.themeDot(gtx, &v.themeClicks[i], t, a.theme() == t, pal)
@@ -760,12 +761,11 @@ func (v *libraryView) layoutEmpty(gtx layout.Context, pal palette) layout.Dimens
 func (v *libraryView) layoutHero(gtx layout.Context, pal palette) layout.Dimensions {
 	a := v.a
 	b := *v.hero
-	frac, st, _, _ := a.progress(b)
-	var tr pace.Tracker
-	tr.Restore(pace.State{SecondsPerPage: st.PaceSPP, Samples: st.PaceN})
-	cur := st.CurrentPage()
-	left := pace.Format(tr.Remaining(float64(st.PageCount - cur - 1)))
-	meta := fmt.Sprintf("%d%%  ·  Page %d of %d  ·  about %s left", int(frac*100+0.5), cur+1, st.PageCount, left)
+	frac, _, _, _ := a.progress(b)
+	meta := fmt.Sprintf("%d%%", int(frac*100+0.5))
+	if line := v.readingLine(b, "  ·  "); line != "" {
+		meta += "  ·  " + line
+	}
 	from, to := v.bandColors(b)
 	title, author := bookNames(b)
 	white := color.NRGBA{255, 255, 255, 255}
@@ -981,6 +981,22 @@ func (v *libraryView) layoutCard(gtx layout.Context, pal palette, b library.Book
 				l.MaxLines = 1
 				l.Color = pal.barMuted
 				return layout.Inset{Top: 3}.Layout(gtx, l.Layout)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if v.view != viewReading || !started || finished || v.missing[b.ID] {
+					return layout.Dimensions{}
+				}
+				// "2 days ago · p. 194 of 334", then "3 h left": breaking
+				// between them, not inside one, on a narrow card
+				parts := v.readingParts(b)
+				lines := []string{strings.Join(parts[:min(2, len(parts))], " · ")}
+				if len(parts) > 2 {
+					lines = append(lines, strings.Join(parts[2:], " · "))
+				}
+				l := material.Caption(a.th, strings.Join(lines, "\n"))
+				l.MaxLines = 2
+				l.Color = pal.barMuted
+				return layout.Inset{Top: 2}.Layout(gtx, l.Layout)
 			}),
 		)
 		// right-click target covering the card
