@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -341,8 +342,11 @@ func (a *App) handleAnnotClicks(gtx layout.Context) {
 		}
 	default:
 	}
-	if (u.btnExport.Clicked(gtx) || u.exportNow) && !u.exporting && len(u.annots) > 0 {
-		u.exportNow = false
+	// A request made while a save dialog is open is dropped, not kept for
+	// later (it used to open a second dialog when the first closed).
+	want := u.btnExport.Clicked(gtx) || u.exportNow
+	u.exportNow = false
+	if want && !u.exporting && len(u.annots) > 0 {
 		u.exporting = true
 		name := strings.Map(func(r rune) rune {
 			if strings.ContainsRune(`/\:*?"<>|`, r) {
@@ -355,6 +359,10 @@ func (a *App) handleAnnotClicks(gtx layout.Context) {
 			out, err := exec.Command("zenity", "--file-selection", "--save", "--confirm-overwrite",
 				"--title=Export notes", "--filename="+filepath.Join(home, name),
 				"--file-filter=Markdown | *.md").Output()
+			if errors.Is(err, exec.ErrNotFound) {
+				// flash touches UI state; hand the message to the UI goroutine
+				a.msgCh <- "No save dialog found: install zenity to export notes"
+			}
 			if err != nil {
 				ch <- ""
 			} else {
@@ -368,7 +376,7 @@ func (a *App) handleAnnotClicks(gtx layout.Context) {
 func (a *App) export(path string) {
 	b := a.book
 	var chapters []library.ExportChapter
-	for _, it := range b.doc.Outline() {
+	for _, it := range b.contents() { // the detected chapters too, as the Contents tab shows
 		if it.Page >= 0 {
 			chapters = append(chapters, library.ExportChapter{Title: it.Title, Page: it.Page, Depth: it.Depth})
 		}

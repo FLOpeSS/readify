@@ -275,10 +275,18 @@ func ExportMarkdown(w io.Writer, title, author string, chapters []ExportChapter,
 		return bookmarks[i].ID < bookmarks[j].ID
 	})
 
+	// Outlines are not always in page order (an index or appendix listed
+	// first, front matter last); placing highlights needs page order.
+	chapters = append([]ExportChapter(nil), chapters...)
+	sort.SliceStable(chapters, func(i, j int) bool { return chapters[i].Page < chapters[j].Page })
+	for i := range chapters {
+		chapters[i].Title = oneLine(chapters[i].Title) // PDF titles can hold line breaks
+	}
+
 	var blocks []string
-	header := "# " + title
-	if author != "" {
-		header += "\n*" + author + "*"
+	header := "# " + oneLine(title)
+	if author = oneLine(author); author != "" {
+		header += "\n*" + escapeInline(author) + "*"
 	}
 	blocks = append(blocks, header)
 
@@ -334,7 +342,15 @@ func ExportMarkdown(w io.Writer, title, author string, chapters []ExportChapter,
 	emit := func(a Annotation) {
 		blocks = append(blocks, quoteBlock(a))
 		if note := strings.TrimRight(a.Note, " \t\r\n"); note != "" {
-			blocks = append(blocks, note)
+			// Notes keep their Markdown (lists, emphasis), but a line
+			// starting with # would become a heading and break the outline.
+			lines := strings.Split(note, "\n")
+			for i, l := range lines {
+				if strings.HasPrefix(strings.TrimLeft(l, " "), "#") {
+					lines[i] = "\\" + strings.TrimLeft(l, " ")
+				}
+			}
+			blocks = append(blocks, strings.Join(lines, "\n"))
 		}
 	}
 
@@ -403,17 +419,33 @@ func quoteBlock(a Annotation) string {
 }
 
 // escapeQuoteLine backslash-escapes Markdown-significant characters at the
-// start of a quoted line so the text cannot turn into a heading or list item.
+// start of a quoted line so the text cannot turn into a heading, list item,
+// code fence, table, setext underline or HTML.
 func escapeQuoteLine(s string) string {
 	if s == "" {
 		return s
 	}
 	switch s[0] {
-	case '#', '>', '-', '+', '*':
+	case '#', '>', '-', '+', '*', '`', '~', '=', '<', '|', '_':
 		return "\\" + s
 	}
-	if len(s) >= 2 && s[0] >= '0' && s[0] <= '9' && s[1] == '.' {
-		return "\\" + s
+	// "12. Twelve" and "1) first" would be ordered lists: escape the
+	// delimiter ("12\. Twelve"); a backslash before a digit is not an
+	// escape in CommonMark and would show.
+	i := 0
+	for i < len(s) && i < 9 && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i > 0 && i < len(s) && (s[i] == '.' || s[i] == ')') {
+		return s[:i] + "\\" + s[i:]
 	}
 	return s
+}
+
+// oneLine collapses runs of whitespace, line breaks included, to one space.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// escapeInline escapes the characters that would end or start emphasis.
+func escapeInline(s string) string {
+	return strings.NewReplacer("*", "\\*", "_", "\\_").Replace(s)
 }

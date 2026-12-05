@@ -379,7 +379,7 @@ note one
 
 ## Part A
 
-> \1. first
+> 1\. first
 > \- dash
 > \+ plus
 > \* star
@@ -423,5 +423,53 @@ func TestExportMarkdownNoAuthor(t *testing.T) {
 	}
 	if sb.String() != want {
 		t.Errorf("ExportMarkdown(no author) = %q, want %q", sb.String(), want)
+	}
+}
+
+// TestExportMarkdownEdgeCases: an outline out of page order, line breaks in
+// titles, and quoted or noted text that Markdown would otherwise read as
+// structure (found in the reading-experience review).
+func TestExportMarkdownEdgeCases(t *testing.T) {
+	chapters := []ExportChapter{
+		{Title: "Part Two", Page: 8, Depth: 0},
+		{Title: "Part\nOne", Page: 1, Depth: 0},
+		{Title: "1.1", Page: 2, Depth: 1},
+	}
+	hl := func(page int, text, note string) Annotation {
+		return Annotation{Kind: AnnotHighlight, Page: page, Start: 0, End: 1, Text: text, Note: note, Color: ColorYellow}
+	}
+	anns := []Annotation{
+		hl(2, "12. Twelve angry men\n1) first\nHeading text\n===\n```go\n<b>bold</b>", "# my note\n- a list item stays"),
+		hl(9, "late", ""),
+	}
+	want := `# Book
+*A \*B\**
+
+## Part One
+
+### 1.1
+
+> 12\. Twelve angry men
+> 1\) first
+> Heading text
+> \===
+> \` + "```" + `go
+> \<b>bold</b>
+> — p. 3 · yellow
+
+\# my note
+- a list item stays
+
+## Part Two
+
+> late
+> — p. 10 · yellow
+`
+	var sb strings.Builder
+	if err := ExportMarkdown(&sb, "Book", "A *B*", chapters, anns); err != nil {
+		t.Fatal(err)
+	}
+	if sb.String() != want {
+		t.Errorf("ExportMarkdown mismatch:\n--- got ---\n%s\n--- want ---\n%s", sb.String(), want)
 	}
 }
