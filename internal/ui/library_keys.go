@@ -30,7 +30,7 @@ func (v *libraryView) keyCards() []library.Book {
 	switch {
 	case v.searchText != "":
 		return v.titleHits
-	case v.view == viewHighlights:
+	case v.view == viewHighlights || v.view == viewReview:
 		return nil
 	}
 	return v.books

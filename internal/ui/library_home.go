@@ -38,6 +38,7 @@ const (
 	viewReading
 	viewHighlights
 	viewCollection
+	viewReview
 )
 
 const (
@@ -53,9 +54,11 @@ type homeUI struct {
 	hero    *library.Book
 	reading int // number of books in progress
 	hl      hlView
+	review  reviewView
 	labels  map[string]pdf.PageLabels // printed page numbers, by book
 	keys    gridKeys
 
+	btnReview                                                          widget.Clickable
 	btnReading, btnHighlights, btnResume, btnAdd, mOpenPDF, mAddFolder widget.Clickable
 	btnEmptyOpen, btnEmptyFolder                                       widget.Clickable
 	themeClicks                                                        [4]widget.Clickable
@@ -102,6 +105,9 @@ func (v *libraryView) reloadHome() {
 	if v.view == viewHighlights {
 		v.reloadHighlights()
 	}
+	if v.view == viewReview {
+		v.reloadReview()
+	}
 }
 
 // updateHome handles the home screen's own controls.
@@ -112,6 +118,9 @@ func (v *libraryView) updateHome(gtx layout.Context) {
 	}
 	if v.btnHighlights.Clicked(gtx) {
 		v.view, v.coll, v.dirty = viewHighlights, 0, true
+	}
+	if v.btnReview.Clicked(gtx) {
+		v.view, v.coll, v.dirty = viewReview, 0, true
 	}
 	if v.btnResume.Clicked(gtx) && v.hero != nil {
 		a.openAt(v.hero.Path, -1)
@@ -145,6 +154,12 @@ func (v *libraryView) updateHome(gtx layout.Context) {
 	}
 	if v.view == viewHighlights {
 		v.updateHighlights(gtx)
+		if a.book != nil {
+			return
+		}
+	}
+	if v.view == viewReview {
+		v.updateReview(gtx)
 		if a.book != nil {
 			return
 		}
@@ -186,6 +201,8 @@ func (v *libraryView) Layout(gtx layout.Context, pal palette) layout.Dimensions 
 						return v.layoutResults(gtx, pal)
 					case v.view == viewHighlights:
 						return v.layoutHighlights(gtx, pal)
+					case v.view == viewReview:
+						return v.layoutReview(gtx, pal)
 					}
 					return v.layoutGrid(gtx, pal)
 				}),
@@ -244,6 +261,7 @@ func (v *libraryView) layoutSidebar(gtx layout.Context, pal palette) layout.Dime
 		v.navRow(&v.btnAll, nil, icBooks, "All books", count(len(v.all)), v.view == viewAll && v.coll == 0, pal),
 		v.navRow(&v.btnReading, nil, icClock, "Reading now", count(v.reading), v.view == viewReading, pal),
 		v.navRow(&v.btnHighlights, nil, icHighlight, "Highlights", "", v.view == viewHighlights, pal),
+		v.navRow(&v.btnReview, nil, icReview, "Review", "", v.view == viewReview, pal),
 		head("Collections"),
 	)
 	for i, c := range v.colls {

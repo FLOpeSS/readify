@@ -12,7 +12,7 @@ import (
 
 // TestLibrarySnapshots renders the library's second round of views: the
 // "Reading now" line on the home band and the covers, the focus ring and
-// the library's shortcut sheet.
+// the library's shortcut sheet, and the day's Review.
 //
 //	SNAPSHOT_DIR=/tmp/shots READER_TEST_PDF=book.pdf go test ./internal/ui -run LibrarySnapshots -v
 func TestLibrarySnapshots(t *testing.T) {
@@ -52,4 +52,10 @@ func TestLibrarySnapshots(t *testing.T) {
 	a.chrome.help = true
 	shot("l04-library-help", 4)
 	a.chrome.help = false
+
+	v.view, v.dirty = viewReview, true
+	shot("l05-review", 6)
+	a.setTheme(imgproc.ThemeDark)
+	shot("l06-review-dark", 6)
+	a.setTheme(imgproc.ThemeLight)
 }
