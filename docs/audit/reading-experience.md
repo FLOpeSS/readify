@@ -217,7 +217,7 @@ Decisions taken:
 
 ## Proposals built
 
-Everything in the top 10 and every S and M item above was built, each with tests, except justified and hyphenated Reflow text (L). Work done by delegated Claude agents came in on branches and was merged into `main`.
+Everything in the top 10 and every S and M item above was built, each with tests, and then the L item too: justified and hyphenated Reflow text. Work done by delegated Claude agents came in on branches and was merged into `main`.
 
 ### Top 10
 
@@ -232,6 +232,7 @@ Everything in the top 10 and every S and M item above was built, each with tests
 | 7 | OCR progress: "page 120 of 554 · about 9 min left" | `3453716` | `TestPageLogCountsDonePages`, `TestOCRProgress` |
 | 8 | Notes tab and Highlights view: by chapter, color and "has note" filters, search, row actions with undo; Copy as Markdown; export from the library with YAML front matter | `b7e10a8` (merged in `f5cc830`), `4b1d5b4` | `TestNotesTabGroupsFiltersAndActs`, `TestHighlightsViewByBookAndEdit`, `TestCopyAsMarkdown`, `TestFrontMatter` |
 | 9 | Reflow typography: width set in characters (about 60, 68 and 82 per line, measured), first-line indents as an option, centred chapter openings, all per book | `c6808aa` | `reflow_type_test.go` |
+| 9 (L) | Justified and hyphenated Reflow text: lines chosen per paragraph (Knuth–Plass total fit), gaps spelled with U+2002–U+200A spaces since Gio can't justify, TeX's Liang patterns for pt, en, es, fr, it and de, never a word's tail alone on the last line. A broken word still selects, copies and highlights as one. | "Reflow: justified and hyphenated text" | `TestReflowJustified`, `TestReflowHighlight/justified`, `internal/linebreak`, `internal/hyphen` |
 | 10 | Printed page labels in the page box, Notes, export and Go to page | `24db14f` | `TestPageLabels`, `TestPrintedPageNumbers` |
 
 ### Other S and M items
@@ -256,8 +257,8 @@ Everything in the top 10 and every S and M item above was built, each with tests
 
 ### Not built
 
-- **Justified and hyphenated Reflow text (L).** It needs custom line breaking with Knuth–Liang patterns for pt, la and en, because Gio's labels do neither.
 - **One annotation spanning pages.** A cross-page highlight is saved as one highlight per page. They are drawn and exported together, but they are deleted and recolored one page at a time.
+- **Latin hyphenation.** The language detector doesn't know Latin, so the grammar is hyphenated as Portuguese, which its prose is; its Latin examples get Portuguese breaks.
 - **Import** of Kindle "My Clippings.txt" or Readwise CSV (L, rarely needed for PDFs).
 - **Shift+/ on a real X11 keyboard** is still unconfirmed by hand. The "/" fallback is in place.
 
