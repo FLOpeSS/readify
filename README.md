@@ -89,6 +89,7 @@ make uninstall    # removes the program; your library and notes stay
 | Space / Shift+Space, PgDn / PgUp | Next / previous screen |
 | → / ← | Next / previous page or spread (in Reflow: next / previous screen) |
 | Home / End | First / last page |
+| [ / ] | Previous / next chapter |
 | Ctrl+G | Go to page |
 | Ctrl+F | Search in this book |
 | Enter / Shift+Enter (in search), F3 / Shift+F3 | Next / previous search match |

@@ -604,6 +604,7 @@ func (a *App) handleKeys(gtx layout.Context) {
 			key.Filter{Name: "Z", Required: ctrlMod},
 			key.Filter{Name: key.NameF3, Optional: shiftMod},
 			key.Filter{Name: "S"},
+			key.Filter{Name: "["}, key.Filter{Name: "]"}, // chapters
 		)
 	}
 	for {
@@ -685,6 +686,10 @@ func (a *App) handleKeys(gtx layout.Context) {
 			continue
 		}
 		if a.highlightKey(gtx, e) {
+			continue
+		}
+		if e.Name == "[" || e.Name == "]" {
+			a.stepChapter(map[bool]int{true: 1, false: -1}[e.Name == "]"])
 			continue
 		}
 		if b.reflow.on && a.reflowKey(e, gtx) {
