@@ -20,6 +20,7 @@ import (
 	"gioui.org/widget/material"
 
 	"github.com/sneto/reader/internal/ocr"
+	"github.com/sneto/reader/internal/reflow"
 )
 
 // ocrJob is a running OCR of one book. Only one runs at a time; it keeps
@@ -122,6 +123,10 @@ func (a *App) startOCR(redo bool) {
 		err := run(ctx, job.path, dst, langs)
 		if err == nil {
 			ocr.PruneOld(job.path, dst) // copies of older versions of this file
+			// The book now opens from the copy, with new text: its analysis
+			// is made again.
+			reflow.DropCache(dst)
+			reflow.DropCache(job.path)
 		}
 		job.done <- err
 		inv()

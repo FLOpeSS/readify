@@ -46,6 +46,7 @@ const (
 // book is an open document and everything tied to it.
 type book struct {
 	doc    *pdf.Document
+	file   string // the file opened: a scan's searchable copy when it has one
 	r      *render.Renderer
 	viewer *Viewer
 	title  string
@@ -223,8 +224,8 @@ func (a *App) openAt(path string, page int) {
 	if err != nil && isCopy {
 		// A damaged searchable copy must never lock the book out.
 		log.Printf("OCR copy %s unusable (%v); opening the original", src, err)
-		isCopy = false
-		doc, err = pdf.Open(path)
+		src, isCopy = path, false
+		doc, err = pdf.Open(src)
 	}
 	if err == nil && isCopy {
 		doc.Path = path
@@ -241,7 +242,7 @@ func (a *App) openAt(path string, page int) {
 
 	saved, _ := a.store.Book(path)
 	style := render.Style{Theme: a.theme(), Crop: saved.Crop}
-	b := &book{doc: doc, title: librarian.BookTitle(doc.Title, path)}
+	b := &book{doc: doc, file: src, title: librarian.BookTitle(doc.Title, path)}
 	if lb, err := a.lib.AddOpen(path, doc); err == nil {
 		b.id = lb.ID
 		b.title = librarian.CleanTitle(lb.Title)
