@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image"
 	"image/color"
 	"math"
 	"testing"
@@ -41,9 +42,44 @@ func contrast(a, b color.NRGBA) float64 {
 	return (math.Max(la, lb) + 0.05) / (math.Min(la, lb) + 0.05)
 }
 
-// TestMarkContrast: text under a highlight of any color stays readable
-// (WCAG AA, 4.5:1) in every theme, and the mark still shows on the paper.
+// TestMarkContrast: on the page view a highlight is blended into the
+// page image (imgproc.Tint). Text under a mark of any color stays at
+// WCAG AA (4.5:1) or better in every theme, and the mark is plain to see
+// on the paper.
 func TestMarkContrast(t *testing.T) {
+	for _, th := range []imgproc.Theme{imgproc.ThemeLight, imgproc.ThemeSepia, imgproc.ThemeDark} {
+		paper, ink := th.Paper(), th.Ink()
+		if th == imgproc.ThemeLight {
+			ink = color.NRGBA{14, 14, 14, 255} // body text is rarely pure black
+		}
+		for _, c := range annotColors {
+			img := image.NewRGBA(image.Rect(0, 0, 2, 1))
+			img.SetRGBA(0, 0, color.RGBA(ink))
+			img.SetRGBA(1, 0, color.RGBA(paper))
+			imgproc.Tint(img, th, highlightPaper(swatch(c), th))
+			fg, bg := color.NRGBA(img.RGBAAt(0, 0)), color.NRGBA(img.RGBAAt(1, 0))
+			if r := contrast(fg, bg); r < 4.5 {
+				t.Errorf("%v, color %v: text under the mark is %.1f:1, want 4.5:1 or more", th, c, r)
+			}
+			if d := distance(bg, paper); d < 70 {
+				t.Errorf("%v, color %v: the mark %v is too close to the paper %v (%.0f)", th, c, bg, paper, d)
+			}
+			if fg != ink && contrast(fg, bg) < contrast(ink, bg) {
+				t.Errorf("%v, color %v: the ink got lighter under the mark: %v", th, c, fg)
+			}
+		}
+	}
+}
+
+// distance is the distance between two colors in sRGB values.
+func distance(a, b color.NRGBA) float64 {
+	d := func(x, y uint8) float64 { return float64(x) - float64(y) }
+	return math.Sqrt(d(a.R, b.R)*d(a.R, b.R) + d(a.G, b.G)*d(a.G, b.G) + d(a.B, b.B)*d(a.B, b.B))
+}
+
+// TestMarkFillContrast: markColor, the translucent fill used where marks
+// are painted over text by the GPU (Reflow), keeps text at 4.5:1 too.
+func TestMarkFillContrast(t *testing.T) {
 	inks := map[imgproc.Theme]color.NRGBA{
 		imgproc.ThemeLight: {14, 14, 14, 255},
 		imgproc.ThemeSepia: {59, 46, 30, 255},

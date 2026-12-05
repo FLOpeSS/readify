@@ -30,6 +30,7 @@ type Entry struct {
 	Key
 	Op   paint.ImageOp
 	Size image.Point
+	Img  *image.RGBA // the pixels behind Op (shared: never modify)
 
 	bytes   int
 	lastUse uint64
@@ -208,6 +209,7 @@ func (r *Renderer) worker() {
 			Key:     k,
 			Op:      paint.NewImageOp(img),
 			Size:    img.Bounds().Size(),
+			Img:     img,
 			bytes:   len(img.Pix),
 			lastUse: r.tick,
 		}

@@ -77,6 +77,7 @@ type Viewer struct {
 	textSel
 	extras
 	finder
+	tints
 	moved bool // position changed since last check (for saving state)
 }
 
@@ -471,6 +472,7 @@ func (v *Viewer) Layout(gtx layout.Context, bg, paper, accent color.NRGBA) layou
 			a.Pop()
 		}
 	}
+	v.sweepTints()
 	v.drawSpeaking(gtx, st, accent)
 	v.drawRuler(gtx, st, accent)
 	v.drawScrollbar(gtx, sy)
@@ -502,6 +504,7 @@ func (v *Viewer) drawPage(gtx layout.Context, i, dpi int, at image.Point, paper,
 		e.Op.Add(gtx.Ops)
 		paint.PaintOp{}.Add(gtx.Ops)
 		c.Pop()
+		v.drawTints(gtx, i, e, st)
 		t.Pop()
 	}
 	v.drawOverlays(gtx, i, w, h, st, accent, at)

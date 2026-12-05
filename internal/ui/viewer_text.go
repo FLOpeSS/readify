@@ -19,8 +19,8 @@ import (
 // Mark is a highlight drawn on a page.
 type Mark struct {
 	ID      int64
-	Rects   []pdf.Rect // normalized full-page coordinates
-	Color   color.NRGBA
+	Rects   []pdf.Rect  // normalized full-page coordinates
+	Color   color.NRGBA // its RGB is the mark's color (the page blends it in; see multiply.go)
 	HasNote bool
 }
 
@@ -86,6 +86,7 @@ func (v *Viewer) MarkBounds(id int64) image.Rectangle { return v.markScreen[id] 
 // SetMarks replaces the highlights and bookmarks drawn on the pages.
 func (v *Viewer) SetMarks(marks map[int][]Mark, bookmarks map[int]bool) {
 	v.marks, v.bookmarks = marks, bookmarks
+	clear(v.tintCache)
 }
 
 // Events returns and clears the events since the last call.
@@ -394,18 +395,11 @@ func (v *Viewer) drawOverlays(gtx layout.Context, i, w, h int, st render.Style, 
 			int(math.Ceil((r.X1-c.X0)*sx+pad/2)), int(math.Ceil((r.Y1-c.Y0)*sy+pad/2)))
 	}
 	for _, m := range v.marks[i] {
+		// the color itself is blended into the page image (drawTints)
 		col := m.Color
 		var bounds image.Rectangle
-		line := col
-		line.A = 230
 		for _, r := range m.Rects {
-			sr := toScreen(v.snap(i, r))
-			paint.FillShape(gtx.Ops, col, clip.UniformRRect(sr, gtx.Dp(2)).Op(gtx.Ops))
-			// the fill is pale to keep the text dark; the underline makes
-			// the mark plain to see
-			ul := image.Rect(sr.Min.X, sr.Max.Y-max(1, gtx.Dp(2)), sr.Max.X, sr.Max.Y)
-			paint.FillShape(gtx.Ops, line, clip.UniformRRect(ul, gtx.Dp(1)).Op(gtx.Ops))
-			bounds = bounds.Union(sr)
+			bounds = bounds.Union(toScreen(v.snap(i, r)))
 		}
 		if v.markScreen == nil {
 			v.markScreen = map[int64]image.Rectangle{}

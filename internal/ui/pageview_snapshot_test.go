@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +44,37 @@ func TestPageViewSnapshots(t *testing.T) {
 		}
 		v.ShowFind(false)
 		a.prefs.TOCOpen, b.tab = false, 0
+	}
+
+	// --- highlights blended into the page, one per color, every theme ----
+	a.goToPage(41)
+	shot("tmp", 2)
+	page := v.CurrentPage()
+	if l := v.TextLayout(page); l != nil {
+		var words [][2]int
+		for k := 0; k < len(l.Chars); {
+			s, e := l.WordAt(k)
+			if e-s >= 4 {
+				words = append(words, [2]int{s, e})
+			}
+			k = max(e, k+1)
+		}
+		for i, c := range annotColors {
+			if n := 8 + i*9; n+3 < len(words) {
+				v.selPage, v.selA, v.selF, v.hasSel = page, words[n][0], words[n+3][1], true
+				a.highlightSelection(c)
+			}
+		}
+		v.ClearSelection()
+		b.ann.popup = popupNone
+		if n := 8 + 2*9; n < len(words) {
+			v.showCentered(page, words[n][0], words[n][1])
+		}
+		for _, th := range []imgproc.Theme{imgproc.ThemeLight, imgproc.ThemeSepia, imgproc.ThemeDark} {
+			a.setTheme(th)
+			shot("p02-highlights-"+strings.ToLower(th.String()), 12)
+		}
+		a.setTheme(imgproc.ThemeLight)
 	}
 }
 
