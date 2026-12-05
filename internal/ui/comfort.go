@@ -63,6 +63,7 @@ type comfortUI struct {
 	defSource  string
 	defErr     string
 	defCh      chan defResult
+	peek       peekState // the meaning shown in the selection popup
 	defList    widget.List
 	defTag     tag
 	defCancel  context.CancelFunc

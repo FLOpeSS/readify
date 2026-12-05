@@ -399,11 +399,49 @@ func (a *App) layoutAnnotOverlays(gtx layout.Context, pal palette) {
 	if u.popup == popupNone || anchor.Empty() {
 		return
 	}
+	word := ""
+	if u.popup == popupSelection {
+		word = a.selectionWord()
+	}
+	a.peekDefinition(word)
+	a.pollPeek()
+	peek := b.comfort.peek.text
 
 	m := op.Record(gtx.Ops)
 	pg := gtx
 	pg.Constraints.Min = image.Point{}
+	rowW := 0
 	dims := layout.UniformInset(5).Layout(pg, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				d := a.popupRow(gtx, word != "", pal)
+				rowW = d.Size.X
+				return d
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if peek == "" {
+					return layout.Dimensions{}
+				}
+				// the meaning, under the buttons and no wider than them
+				gtx.Constraints.Max.X = max(rowW, gtx.Dp(280)) - gtx.Dp(16)
+				return layout.Inset{Left: 8, Right: 8, Top: 2, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					l := material.Body2(a.th, peek)
+					l.MaxLines = 2
+					l.Color = pal.barMuted
+					return l.Layout(gtx)
+				})
+			}),
+		)
+	})
+	call := m.Stop()
+	a.placePopup(gtx, anchor, dims, call, pal)
+}
+
+// popupRow is the selection or highlight popup's row of colors and actions.
+func (a *App) popupRow(gtx layout.Context, define bool, pal palette) layout.Dimensions {
+	b := a.book
+	u := &b.ann
+	{
 		children := []layout.FlexChild{}
 		for i, c := range annotColors {
 			i, c := i, c
@@ -423,7 +461,7 @@ func (a *App) layoutAnnotOverlays(gtx layout.Context, pal palette) {
 		if u.popup == popupMark && strings.TrimSpace(u.byID[u.popupID].Note) != "" {
 			noteLabel = "Edit note"
 		}
-		if u.popup == popupSelection && a.selectionWord() != "" {
+		if define {
 			children = append(children, layout.Rigid(a.flatButton(&b.comfort.btnDefine, "Define", false, pal)))
 		}
 		children = append(children,
@@ -434,10 +472,13 @@ func (a *App) layoutAnnotOverlays(gtx layout.Context, pal palette) {
 			children = append(children, layout.Rigid(a.flatButton(&u.btnDel, "Delete", false, pal)))
 		}
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
-	})
-	call := m.Stop()
+	}
+}
 
-	// Above the anchor when there is room, else below; kept inside the view.
+// placePopup draws a recorded popup above its anchor when there is room,
+// else below, kept inside the view.
+func (a *App) placePopup(gtx layout.Context, anchor image.Rectangle, dims layout.Dimensions, call op.CallOp, pal palette) {
+	u := &a.book.ann
 	gap := gtx.Dp(8)
 	at := image.Pt(anchor.Min.X+anchor.Dx()/2-dims.Size.X/2, anchor.Min.Y-dims.Size.Y-gap)
 	if at.Y < gap {
