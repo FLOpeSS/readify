@@ -44,6 +44,10 @@ type reflowUI struct {
 	heights  map[int]int      // px height of the blocks laid out last frame
 	chapter  bool             // the pending target is a chapter: show its heading
 	sel      reflowSel        // selection, highlights and read-aloud marks
+	// The scan notice sits above the paragraph where reading starts and
+	// scrolls away with it, instead of covering the text.
+	noteAt    int  // block the notice sits above
+	noteFresh bool // a jump just put it there (not laid out yet)
 }
 
 const (
@@ -144,6 +148,7 @@ func (a *App) reflowShow(i int) {
 	u.list.Position = layout.Position{First: i}
 	u.padNext = true // applied in pixels by the next layoutReflow
 	u.top = -1       // unknown until then
+	u.noteAt, u.noteFresh = i, true
 }
 
 // reflowBlockFor returns the first block that reaches page (a paragraph
@@ -256,7 +261,8 @@ func (a *App) pollReflow() {
 			return
 		}
 		if r := u.restore; r != nil && r.First < len(blocks) {
-			u.list.Position = *r // the exact place saved last time
+			u.list.Position = *r              // the exact place saved last time
+			u.noteAt, u.noteFresh = -2, false // placed once laid out
 		} else if u.chapter {
 			a.reflowShow(reflowChapterBlock(blocks, u.target))
 		} else {
@@ -332,6 +338,21 @@ func (a *App) layoutReflow(gtx layout.Context, pal palette) layout.Dimensions {
 	})
 	a.reflowPointerEnd(gtx, size)
 	u.top = firstBelow(u.list.Position, u.heights, pad)
+	if u.noteAt == -2 {
+		// reopened mid-text: the notice goes above the first paragraph it
+		// fits above, so it covers no line
+		u.noteAt = u.top
+		for k := u.list.Position.First; ; k++ {
+			y, ok := reflowBlockTop(u.list.Position, u.heights, k)
+			if !ok {
+				break
+			}
+			if y >= gtx.Dp(topBarH)+b.ocr.bannerH {
+				u.noteAt = k
+				break
+			}
+		}
+	}
 
 	// Keep the page view's position in step, so saving, switching back and
 	// the page counter follow the reflowed text.
@@ -350,7 +371,7 @@ func (a *App) layoutReflow(gtx layout.Context, pal palette) layout.Dimensions {
 // below the top bar, and below the scan notice when it shows.
 func (a *App) reflowTopPad(gtx layout.Context) int {
 	pad := gtx.Dp(topBarH)
-	if _, _, show := a.ocrBanner(); show {
+	if a.ocrBannerCovers() {
 		pad += max(a.book.ocr.bannerH, gtx.Dp(76))
 	}
 	return pad

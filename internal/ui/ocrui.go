@@ -253,6 +253,30 @@ func (a *App) ocrBanner() (running, poorText, show bool) {
 	return running, poorText, running || u.scanned || poorText
 }
 
+// noteInText reports whether the banner is the old-OCR notice in Reflow,
+// which sits in the text above where reading started rather than over it.
+func (a *App) noteInText() bool {
+	running, poorText, _ := a.ocrBanner()
+	return poorText && !running
+}
+
+// ocrBannerCovers reports whether the banner takes room below the top bar
+// now (Reflow keeps its text clear of it).
+func (a *App) ocrBannerCovers() bool {
+	if _, _, show := a.ocrBanner(); !show {
+		return false
+	}
+	if !a.noteInText() {
+		return true
+	}
+	u := &a.book.reflow
+	if u.noteFresh {
+		return true
+	}
+	top, ok := reflowBlockTop(u.list.Position, u.heights, u.noteAt)
+	return ok && top > a.book.ocr.bannerH // still on screen below the bar
+}
+
 // layoutOCRBanner shows the scan notice or the OCR progress at the top of
 // the page area.
 func (a *App) layoutOCRBanner(gtx layout.Context, pal palette) {
@@ -309,6 +333,16 @@ func (a *App) layoutOCRBanner(gtx layout.Context, pal palette) {
 	call := m.Stop()
 	u.bannerH = gtx.Dp(12) + dims.Size.Y
 	at := image.Pt((gtx.Constraints.Max.X-dims.Size.X)/2, gtx.Dp(topBarH+12))
+	if a.noteInText() {
+		// above the paragraph reading started at, moving with the text
+		r := &b.reflow
+		r.noteFresh = false
+		top, ok := reflowBlockTop(r.list.Position, r.heights, r.noteAt)
+		if !ok || top < gtx.Dp(topBarH) {
+			return // scrolled away (or off below)
+		}
+		at.Y = top - dims.Size.Y
+	}
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	r := gtx.Dp(12)
 	elevate(gtx, pal, image.Rectangle{Max: dims.Size}, r, elevCard)
