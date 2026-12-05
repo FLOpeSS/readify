@@ -86,12 +86,13 @@ make uninstall    # removes the program; your library and notes stay
 |---|---|
 | J / K, ↓ / ↑ | Scroll |
 | Space / Shift+Space, PgDn / PgUp | Next / previous screen |
-| → / ← | Next / previous page |
+| → / ← | Next / previous page (in Reflow: next / previous screen) |
 | Home / End | First / last page |
 | Ctrl+G | Go to page |
 | Ctrl+F | Search in this book |
 | Ctrl+C | Copy selected text |
 | Ctrl+B | Bookmark this page |
+| Ctrl+Enter | Save the note being written (Esc discards it) |
 | Esc | Close popup / clear selection |
 | ? | Keyboard shortcuts |
 | Ctrl+K | Search the library (on the home screen) |

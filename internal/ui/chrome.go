@@ -750,13 +750,13 @@ var shortcutGroups = []struct {
 	keys  [][2]string
 }{
 	{"Reading", [][2]string{
-		{"J / K, ↓ / ↑", "Scroll"}, {"Space / Shift+Space", "Next / previous screen"}, {"→ / ←", "Next / previous page"},
+		{"J / K, ↓ / ↑", "Scroll"}, {"Space / PgDn", "Next screen"}, {"Shift+Space / PgUp", "Previous screen"}, {"→ / ←", "Next / previous page (screen in Reflow)"},
 		{"Home / End", "Start / end of the book"}, {"Ctrl+G", "Go to page"}, {"V", "Reflow text on / off"},
 		{"Ctrl + + / − / 0", "Zoom in / out / fit"}, {"D", "Next theme"}, {"C", "Crop margins"}, {"F11", "Full screen"},
 	}},
 	{"Tools", [][2]string{
 		{"Ctrl+F", "Search this book"}, {"T", "Contents"}, {"Ctrl+C", "Copy selection"}, {"Ctrl+B", "Bookmark page"},
-		{"L", "Read aloud / pause"}, {"R", "Reading ruler (J/K move it)"}, {"Alt+← / Backspace", "Back after a link"},
+		{"Ctrl+Enter", "Save the note"}, {"L", "Read aloud / pause"}, {"R", "Reading ruler (J/K move it)"}, {"Alt+← / →, Backspace", "Back / forward after a link"},
 		{"Esc", "Close popup or selection"}, {"Ctrl+O / Ctrl+W", "Open / close book"}, {"?", "This help"},
 	}},
 }
