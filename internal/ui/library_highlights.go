@@ -44,6 +44,8 @@ type hlView struct {
 	acts    map[int64]*noteActs
 	list    widget.List
 
+	export hlExport
+
 	editID            int64 // highlight whose note is being edited in place
 	noteEd            widget.Editor
 	btnSave, btnClose widget.Clickable
@@ -54,6 +56,8 @@ type hlBook struct {
 	path, title string
 	labels      pdf.PageLabels // printed page numbers
 	pill        widget.Clickable
+	copy        widget.Clickable // Copy as Markdown, on its heading
+	export      widget.Clickable
 }
 
 // hlItem is one line of the view: a book heading, a chapter heading or a
@@ -239,6 +243,7 @@ func (v *libraryView) updateHighlights(gtx layout.Context) {
 		}
 	}
 	v.updateNoteEditor(gtx)
+	v.updateExport(gtx)
 	if changed {
 		v.buildHighlights()
 	}
@@ -390,8 +395,22 @@ func (v *libraryView) layoutHighlightsFilters(gtx layout.Context, pal palette) l
 	return layout.Inset{Left: 24, Right: 24, Bottom: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(560))
-				return a.layoutFilterBar(gtx, &h.bar, "Search highlights and notes", pal)
+				bar := func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(560))
+					return a.layoutFilterBar(gtx, &h.bar, "Search highlights and notes", pal)
+				}
+				if h.bar.f.Path == "" {
+					return bar(gtx)
+				}
+				// filtered to one book: its notes can be copied or exported
+				return layout.Flex{Alignment: layout.End}.Layout(gtx,
+					layout.Flexed(1, bar),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return layout.Inset{Left: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return v.layoutExportButtons(gtx, &h.export.btnCopy, &h.export.btnExport, pal)
+						})
+					}),
+				)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if len(h.books) < 2 {
@@ -416,12 +435,24 @@ func (v *libraryView) layoutHlBookHeading(gtx layout.Context, bk *hlBook, first 
 		top = 0
 	}
 	return layout.Inset{Left: 24, Right: 24, Top: top, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		l := material.Label(v.a.th, tsSection, bk.title)
-		l.Font.Typeface = bookFace
-		l.Font.Weight = font.SemiBold
-		l.Color = pal.barFg
-		l.MaxLines = 1
-		return l.Layout(gtx)
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				l := material.Label(v.a.th, tsSection, bk.title)
+				l.Font.Typeface = bookFace
+				l.Font.Weight = font.SemiBold
+				l.Color = pal.barFg
+				l.MaxLines = 1
+				return l.Layout(gtx)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if v.hl.bar.f.Path != "" {
+					return layout.Dimensions{} // the buttons sit by the filters
+				}
+				return layout.Inset{Left: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return v.layoutExportButtons(gtx, &bk.copy, &bk.export, pal)
+				})
+			}),
+		)
 	})
 }
 

@@ -87,6 +87,10 @@ func (t *Tracker) SecondsPerPage() float64 {
 	return t.spp
 }
 
+// Learned reports whether the estimate comes from this reader's pages
+// rather than the default.
+func (t *Tracker) Learned() bool { return t.seeded && t.samples >= minSamples }
+
 // Remaining estimates the time to read `pages` more pages.
 func (t *Tracker) Remaining(pages float64) time.Duration {
 	if pages <= 0 {

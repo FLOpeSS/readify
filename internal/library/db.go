@@ -23,7 +23,7 @@ const pageShift = 20
 const pageMask = 1<<pageShift - 1
 
 // schemaVersion is the current database schema version (PRAGMA user_version).
-const schemaVersion = 6
+const schemaVersion = 7
 
 // bookTextDDL is the FTS5 schema. book_id and page are kept UNINDEXED only to
 // serve the JOIN and result columns; identity is encoded in the rowid.
@@ -140,6 +140,7 @@ func (db *DB) initSchema() error {
 		annotationsDDL,
 		annotationsIndexDDL,
 		chaptersDDL,
+		readingDaysDDL,
 	}
 	for _, s := range stmts {
 		if _, err := db.db.Exec(s); err != nil {
@@ -180,6 +181,11 @@ func (db *DB) migrate() error {
 	}
 	if version < 6 {
 		if err := db.migrateTo6(); err != nil {
+			return err
+		}
+	}
+	if version < 7 {
+		if err := db.migrateTo7(); err != nil {
 			return err
 		}
 	}

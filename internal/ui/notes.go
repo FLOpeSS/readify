@@ -28,6 +28,7 @@ import (
 var (
 	icEdit   = mustIcon(icons.EditorModeEdit)
 	icDelete = mustIcon(icons.ActionDelete)
+	icCopy   = mustIcon(icons.ContentContentCopy)
 )
 
 // ---------------------------------------------------------------- filter bar
@@ -331,11 +332,12 @@ func (a *App) overlayActions(gtx layout.Context, row layout.Widget, show bool, i
 
 // notesTab is the Notes tab's own state (in annotUI).
 type notesTab struct {
-	bar   noteFilterBar
-	acts  map[int64]*noteActs
-	items []noteItem
-	built notesKey
-	rowOf map[int64]*annotRow
+	bar       noteFilterBar
+	btnCopyMD widget.Clickable // Copy as Markdown
+	acts      map[int64]*noteActs
+	items     []noteItem
+	built     notesKey
+	rowOf     map[int64]*annotRow
 }
 
 // noteItem is one line of the Notes tab: a chapter heading or a note.
@@ -474,7 +476,10 @@ func (a *App) layoutNotesTab(gtx layout.Context, pal palette) layout.Dimensions 
 						if len(u.annots) == 0 {
 							return layout.Dimensions{}
 						}
-						return a.flatButton(&u.btnExport, "Export…", false, pal)(gtx)
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+							layout.Rigid(a.iconButton(&t.btnCopyMD, icCopy, false, pal)),
+							layout.Rigid(a.iconButton(&u.btnExport, icExport, false, pal)),
+						)
 					}),
 				)
 			})

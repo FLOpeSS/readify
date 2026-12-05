@@ -103,7 +103,8 @@ type App struct {
 	lib     *librarian.Librarian
 	libView *libraryView
 
-	book *book
+	book  *book
+	clock readingClock // reading statistics of the open book
 
 	openCh   chan string
 	msgCh    chan string // messages from background goroutines
@@ -330,6 +331,7 @@ func (a *App) closeBook() {
 		a.saveNote() // a note being typed is kept, not dropped (Ctrl+W, Ctrl+O, the library button, closing the window)
 	}
 	a.saveNow()
+	a.stopReading(time.Now())
 	a.rememberChapters()
 	// Close the document only after both background users are done with it:
 	// the render worker (Close waits for an in-flight render) and the margin
@@ -550,6 +552,7 @@ func (a *App) frame(gtx layout.Context) {
 	} else {
 		a.layoutReader(gtx, pal)
 		a.book.pace.Observe(a.book.viewer.CurrentPage(), gtx.Now)
+		a.trackReading(gtx.Now)
 		if a.book.viewer.TakeMoved() {
 			a.markDirty()
 		}
@@ -575,6 +578,7 @@ func (a *App) handleKeys(gtx layout.Context) {
 		key.Filter{Name: key.NameF11},
 		key.Filter{Name: key.NameEscape},
 		key.Filter{Name: "?", Optional: shiftMod},
+		key.Filter{Name: "/", Required: shiftMod}, // "?" on layouts that report the key
 	}
 	if a.book != nil {
 		filters = append(filters,
@@ -643,6 +647,9 @@ func (a *App) handleKeys(gtx layout.Context) {
 				a.stepMatch(map[bool]int{false: 1, true: -1}[e.Modifiers.Contain(shiftMod)])
 				continue
 			}
+			if e.Name == key.NameEscape && a.book == nil && a.libView.escape(gtx) {
+				continue // clears the library search
+			}
 			if e.Name == key.NameEscape {
 				gtx.Execute(key.FocusCmd{})
 				if a.book != nil && a.book.ann.noteFor != 0 {
@@ -660,8 +667,9 @@ func (a *App) handleKeys(gtx layout.Context) {
 			a.toggleFullscreen()
 		case e.Name == key.NameEscape && (a.chrome.help || a.chrome.panel != panelNone):
 			a.chrome.help, a.chrome.panel = false, panelNone
-		case e.Name == "?" && a.book != nil && !a.editorFocused(gtx):
+		case e.Name == "?" || e.Name == "/":
 			a.chrome.help = !a.chrome.help
+		case e.Name == key.NameEscape && a.book == nil && a.libView.escape(gtx):
 		case e.Name == key.NameEscape:
 			if b := a.book; b != nil && b.comfort.defWord != "" {
 				a.closeDefinition()

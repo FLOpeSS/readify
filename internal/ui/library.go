@@ -565,6 +565,10 @@ func (v *libraryView) handleCardMenu(gtx layout.Context, id int64, c *card) {
 		}
 		v.menuRows = append(v.menuRows, &menuRow{collID: 0})
 		v.menuAt = v.pointerAt
+		v.menuSpent = ""
+		if b, err := v.a.db.Get(id); err == nil {
+			v.menuSpent = v.bookSpent(b.Path)
+		}
 	}
 }
 
@@ -629,6 +633,7 @@ func (v *libraryView) layoutResults(gtx layout.Context, pal palette) layout.Dime
 	}
 	if len(v.titleHits) > 0 {
 		rows = append(rows, heading(fmt.Sprintf("Books (%d)", len(v.titleHits))))
+		v.keys.cols, v.keys.head, v.keys.list = cols, len(rows), &v.results
 		for r := 0; r < titleRows; r++ {
 			r := r
 			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
@@ -805,6 +810,15 @@ func (v *libraryView) layoutMenu(gtx layout.Context, pal palette) {
 	mgtx.Constraints.Min.Y = 0
 	dims := layout.UniformInset(6).Layout(mgtx, func(gtx layout.Context) layout.Dimensions {
 		var children []layout.FlexChild
+		if v.menuSpent != "" { // the book's own line, above what can be done with it
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					l := material.Caption(a.th, v.menuSpent)
+					l.Color = pal.barMuted
+					return l.Layout(gtx)
+				})
+			}))
+		}
 		if len(v.colls) == 0 {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {

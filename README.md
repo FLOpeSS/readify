@@ -101,8 +101,10 @@ make uninstall    # removes the program; your library and notes stay
 | Del | Delete the highlight whose popup is open (Ctrl+Z, or Undo on the notice, puts it back) |
 | Ctrl+Enter / Esc | Save the note being written (Cancel discards it) |
 | Esc | Close popup / clear selection / clear search marks |
-| ? | Keyboard shortcuts |
+| ? | Keyboard shortcuts (in a book, and the library's own on the home screen) |
 | Ctrl+K | Search the library (on the home screen) |
+| Esc | Clear the library search (on the home screen) |
+| ← → ↑ ↓, Enter | Move between the books on the home screen; open the one in focus |
 | V | Reflow mode on/off (then Ctrl + `+`/`-` change the text size) |
 | S | Two pages side by side on/off |
 | L | Read aloud / pause |

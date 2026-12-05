@@ -29,7 +29,7 @@ import (
 	"github.com/sneto/reader/internal/imgproc"
 	"github.com/sneto/reader/internal/librarian"
 	"github.com/sneto/reader/internal/library"
-	"github.com/sneto/reader/internal/pace"
+	"github.com/sneto/reader/internal/pdf"
 	"github.com/sneto/reader/internal/state"
 )
 
@@ -38,6 +38,7 @@ const (
 	viewReading
 	viewHighlights
 	viewCollection
+	viewReview
 )
 
 const (
@@ -49,11 +50,18 @@ const (
 type homeUI struct {
 	view int
 
-	all     []library.Book // every book, most recent first (for counts and the hero)
-	hero    *library.Book
-	reading int // number of books in progress
-	hl      hlView
+	all       []library.Book // every book, most recent first (for counts and the hero)
+	hero      *library.Book
+	reading   int // number of books in progress
+	hl        hlView
+	review    reviewView
+	labels    map[string]pdf.PageLabels // printed page numbers, by book
+	keys      gridKeys
+	week      []library.ReadingDay // the last seven days of reading
+	spent     string               // time spent on the featured book
+	menuSpent string               // time spent on the book of the right-click menu
 
+	btnReview                                                          widget.Clickable
 	btnReading, btnHighlights, btnResume, btnAdd, mOpenPDF, mAddFolder widget.Clickable
 	btnEmptyOpen, btnEmptyFolder                                       widget.Clickable
 	themeClicks                                                        [4]widget.Clickable
@@ -76,7 +84,7 @@ func (a *App) progress(b library.Book) (frac float64, st state.BookState, starte
 func (v *libraryView) reloadHome() {
 	a := v.a
 	all, _ := a.db.Books(library.Query{Sort: library.SortRecent})
-	v.all, v.hero, v.reading = all, nil, 0
+	v.all, v.hero, v.reading, v.labels = all, nil, 0, nil
 	for i := range all {
 		_, _, started, finished := a.progress(all[i])
 		if started && !finished {
@@ -87,6 +95,11 @@ func (v *libraryView) reloadHome() {
 				}
 			}
 		}
+	}
+	v.loadWeek()
+	v.spent = ""
+	if v.hero != nil {
+		v.spent = v.bookSpent(v.hero.Path)
 	}
 	if v.view == viewReading {
 		var books []library.Book
@@ -100,6 +113,9 @@ func (v *libraryView) reloadHome() {
 	if v.view == viewHighlights {
 		v.reloadHighlights()
 	}
+	if v.view == viewReview {
+		v.reloadReview()
+	}
 }
 
 // updateHome handles the home screen's own controls.
@@ -110,6 +126,9 @@ func (v *libraryView) updateHome(gtx layout.Context) {
 	}
 	if v.btnHighlights.Clicked(gtx) {
 		v.view, v.coll, v.dirty = viewHighlights, 0, true
+	}
+	if v.btnReview.Clicked(gtx) {
+		v.view, v.coll, v.dirty = viewReview, 0, true
 	}
 	if v.btnResume.Clicked(gtx) && v.hero != nil {
 		a.openAt(v.hero.Path, -1)
@@ -147,6 +166,12 @@ func (v *libraryView) updateHome(gtx layout.Context) {
 			return
 		}
 	}
+	if v.view == viewReview {
+		v.updateReview(gtx)
+		if a.book != nil {
+			return
+		}
+	}
 	// Ctrl+K focuses the search box.
 	for {
 		ev, ok := gtx.Event(key.Filter{Name: "K", Required: key.ModShortcut})
@@ -157,6 +182,7 @@ func (v *libraryView) updateHome(gtx layout.Context) {
 			gtx.Execute(key.FocusCmd{Tag: &v.searchEd})
 		}
 	}
+	v.handleGridKeys(gtx)
 }
 
 // ---------------------------------------------------------------- layout
@@ -183,6 +209,8 @@ func (v *libraryView) Layout(gtx layout.Context, pal palette) layout.Dimensions 
 						return v.layoutResults(gtx, pal)
 					case v.view == viewHighlights:
 						return v.layoutHighlights(gtx, pal)
+					case v.view == viewReview:
+						return v.layoutReview(gtx, pal)
 					}
 					return v.layoutGrid(gtx, pal)
 				}),
@@ -191,6 +219,7 @@ func (v *libraryView) Layout(gtx layout.Context, pal palette) layout.Dimensions 
 	)
 	v.layoutAddMenu(gtx, pal)
 	v.layoutMenu(gtx, pal)
+	v.a.layoutHelp(gtx, pal)
 
 	// Track the pointer in window coordinates without stealing events,
 	// so the right-click menu opens where the click happened.
@@ -240,6 +269,7 @@ func (v *libraryView) layoutSidebar(gtx layout.Context, pal palette) layout.Dime
 		v.navRow(&v.btnAll, nil, icBooks, "All books", count(len(v.all)), v.view == viewAll && v.coll == 0, pal),
 		v.navRow(&v.btnReading, nil, icClock, "Reading now", count(v.reading), v.view == viewReading, pal),
 		v.navRow(&v.btnHighlights, nil, icHighlight, "Highlights", "", v.view == viewHighlights, pal),
+		v.navRow(&v.btnReview, nil, icReview, "Review", "", v.view == viewReview, pal),
 		head("Collections"),
 	)
 	for i, c := range v.colls {
@@ -297,7 +327,7 @@ func (v *libraryView) layoutSidebar(gtx layout.Context, pal palette) layout.Dime
 	paint.FillShape(gtx.Ops, pal.line, clip.Rect{Max: image.Pt(w, 1)}.Op())
 	tg := gtx
 	tg.Constraints = layout.Exact(image.Pt(w, themeH))
-	layout.Inset{Left: 18, Right: 14}.Layout(tg, func(gtx layout.Context) layout.Dimensions {
+	layout.Inset{Left: 18, Right: 10}.Layout(tg, func(gtx layout.Context) layout.Dimensions {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return v.themeRow(gtx, pal)
@@ -318,7 +348,7 @@ func (v *libraryView) themeRow(gtx layout.Context, pal palette) layout.Dimension
 				for i, t := range allThemes {
 					i, t := i, t
 					if i > 0 {
-						kids = append(kids, layout.Rigid(layout.Spacer{Width: 6}.Layout))
+						kids = append(kids, layout.Rigid(layout.Spacer{Width: 2}.Layout))
 					}
 					kids = append(kids, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return v.themeDot(gtx, &v.themeClicks[i], t, a.theme() == t, pal)
@@ -678,10 +708,18 @@ func (v *libraryView) layoutGrid(gtx layout.Context, pal palette) layout.Dimensi
 					)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if v.view != viewAll || v.coll != 0 {
+						return layout.Dimensions{}
+					}
+					return v.layoutWeek(gtx, pal)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if showHero {
 						return layout.Dimensions{} // the sort sits above the grid instead
 					}
-					return a.segmented(gtx, v.btnSort[:], []string{"Recent", "Title", "Added"}, int(v.sort), false, pal)
+					return layout.Inset{Left: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return a.segmented(gtx, v.btnSort[:], []string{"Recent", "Title", "Added"}, int(v.sort), false, pal)
+					})
 				}),
 			)
 		})
@@ -707,6 +745,7 @@ func (v *libraryView) layoutGrid(gtx layout.Context, pal palette) layout.Dimensi
 	}
 	empty := len(v.books) == 0
 	total := len(head) + rows
+	v.keys.cols, v.keys.head, v.keys.list = cols, len(head), &v.grid
 	if empty {
 		total++
 	}
@@ -760,12 +799,11 @@ func (v *libraryView) layoutEmpty(gtx layout.Context, pal palette) layout.Dimens
 func (v *libraryView) layoutHero(gtx layout.Context, pal palette) layout.Dimensions {
 	a := v.a
 	b := *v.hero
-	frac, st, _, _ := a.progress(b)
-	var tr pace.Tracker
-	tr.Restore(pace.State{SecondsPerPage: st.PaceSPP, Samples: st.PaceN})
-	cur := st.CurrentPage()
-	left := pace.Format(tr.Remaining(float64(st.PageCount - cur - 1)))
-	meta := fmt.Sprintf("%d%%  ·  Page %d of %d  ·  about %s left", int(frac*100+0.5), cur+1, st.PageCount, left)
+	frac, _, _, _ := a.progress(b)
+	meta := fmt.Sprintf("%d%%", int(frac*100+0.5))
+	if line := v.readingLine(b, "  ·  "); line != "" {
+		meta += "  ·  " + line
+	}
 	from, to := v.bandColors(b)
 	title, author := bookNames(b)
 	white := color.NRGBA{255, 255, 255, 255}
@@ -822,6 +860,14 @@ func (v *libraryView) layoutHero(gtx layout.Context, pal palette) layout.Dimensi
 							l := material.Caption(a.th, meta)
 							l.Color = soft
 							return l.Layout(gtx)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if v.spent == "" {
+								return layout.Dimensions{}
+							}
+							l := material.Caption(a.th, v.spent)
+							l.Color = soft
+							return layout.Inset{Top: 2}.Layout(gtx, l.Layout)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Top: 20}.Layout(gtx, a.pillButton(&v.btnResume, icOpenBook, "Resume reading", white, from))
@@ -946,6 +992,7 @@ func (v *libraryView) layoutCard(gtx layout.Context, pal palette, b library.Book
 
 	return c.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
+		v.focusCard(gtx, b, c)
 		dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				size := image.Pt(w, coverH)
@@ -962,7 +1009,7 @@ func (v *libraryView) layoutCard(gtx layout.Context, pal palette, b library.Book
 				if f := a.hoverAmount(gtx, &c.click); f > 0 {
 					paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, uint8(28 * f)}, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(6)).Op(gtx.Ops))
 				}
-				focusRing(gtx, &c.click, d.Size, gtx.Dp(6), pal)
+				coverFocusRing(gtx, &c.click, d.Size, gtx.Dp(6), pal)
 				return d
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -981,6 +1028,22 @@ func (v *libraryView) layoutCard(gtx layout.Context, pal palette, b library.Book
 				l.MaxLines = 1
 				l.Color = pal.barMuted
 				return layout.Inset{Top: 3}.Layout(gtx, l.Layout)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if v.view != viewReading || !started || finished || v.missing[b.ID] {
+					return layout.Dimensions{}
+				}
+				// "2 days ago · p. 194 of 334", then "3 h left": breaking
+				// between them, not inside one, on a narrow card
+				parts := v.readingParts(b)
+				lines := []string{strings.Join(parts[:min(2, len(parts))], " · ")}
+				if len(parts) > 2 {
+					lines = append(lines, strings.Join(parts[2:], " · "))
+				}
+				l := material.Caption(a.th, strings.Join(lines, "\n"))
+				l.MaxLines = 2
+				l.Color = pal.barMuted
+				return layout.Inset{Top: 2}.Layout(gtx, l.Layout)
 			}),
 		)
 		// right-click target covering the card
