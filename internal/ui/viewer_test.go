@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -171,5 +172,51 @@ func TestViewerSelectAndClick(t *testing.T) {
 	h.pointer(pointer.Release, m.Add(f32.Pt(0, -120)))
 	if after := h.v.scrollY(); after-before < 100 {
 		t.Errorf("margin drag should pan ~120px, moved %.0f", after-before)
+	}
+}
+
+// TestPreviewPass: a page with no image yet is first rendered at low
+// resolution, before any sharp render, and shown scaled up.
+func TestPreviewPass(t *testing.T) {
+	v := &Viewer{pxPerPt: 2, pagePx: []float64{2, 2, 2, 2, 2}, tops: make([]float64, 5)}
+	none := func(int) bool { return false }
+	got := v.wantKeys(1, 2, none)
+	key := func(p, dpi int) render.Key { return render.Key{Page: p, DPI: dpi} }
+	want := []render.Key{key(1, 36), key(2, 36), key(1, 144), key(2, 144), key(3, 144), key(4, 144), key(0, 144)}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("nothing cached: %v, want %v", got, want)
+	}
+	page1 := func(p int) bool { return p == 1 }
+	if got := v.wantKeys(1, 2, page1); got[0] != key(2, 36) || got[1] != key(1, 144) {
+		t.Errorf("page 1 cached: %v, want a preview for page 2 only", got)
+	}
+
+	path := os.Getenv("READER_TEST_PDF")
+	if path == "" {
+		t.Skip("READER_TEST_PDF not set")
+	}
+	doc, err := pdf.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := make(chan struct{})
+	r := render.New(doc, render.Style{}, func() { ready <- struct{}{} }) // holds the worker until read
+	h := &harness{t: t, v: NewViewer(doc, r), now: time.Unix(1000, 0)}
+	defer func() {
+		go func() {
+			for range ready {
+			}
+		}()
+		r.Close()
+		h.v.Close()
+		doc.Close()
+		close(ready)
+	}()
+	h.frame()
+	<-ready
+	p := h.v.CurrentPage()
+	e, exact := r.Best(p, h.v.pageDPI(p))
+	if e == nil || exact || e.DPI != previewDPI(h.v.pageDPI(p)) {
+		t.Fatalf("first image of page %d: %+v (exact %v), want the %d dpi preview", p+1, e, exact, previewDPI(h.v.pageDPI(p)))
 	}
 }

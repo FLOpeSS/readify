@@ -59,6 +59,51 @@ func (t Theme) Paper() color.NRGBA {
 	}
 }
 
+// Ink returns the color the theme gives black text.
+func (t Theme) Ink() color.NRGBA {
+	switch t {
+	case ThemeSepia:
+		return sepiaInk
+	case ThemeDark:
+		return darkInk
+	default:
+		return color.NRGBA{0, 0, 0, 0xFF}
+	}
+}
+
+// Tint recolors the paper of a themed page image to tint and keeps its
+// ink, which is how a highlight should look: each channel is mapped
+// linearly so the theme's paper becomes tint and its ink stays as it is.
+// On a white page with black text this is a multiply blend, as Apple
+// Books and Kindle draw highlights: the text stays black and the color
+// stays strong, where a translucent fill would lift the ink toward the
+// color. On sepia and dark pages it keeps their own ink in the same way
+// (on dark, plain multiply would darken the light text and leave the
+// black paper unchanged, so the mark would vanish).
+func Tint(img *image.RGBA, t Theme, tint color.NRGBA) {
+	paper, ink := t.Paper(), t.Ink()
+	var lut [3][256]uint8
+	for ci, ch := range [3][3]uint8{{paper.R, ink.R, tint.R}, {paper.G, ink.G, tint.G}, {paper.B, ink.B, tint.B}} {
+		p, k, d := float64(ch[0]), float64(ch[1]), float64(ch[2])
+		for v := range 256 {
+			out := d
+			if p != k {
+				out = k + (float64(v)-k)*(d-k)/(p-k)
+			}
+			lut[ci][v] = clamp8(int(math.Round(out)))
+		}
+	}
+	w, h := img.Rect.Dx(), img.Rect.Dy()
+	for y := 0; y < h; y++ {
+		o := img.PixOffset(img.Rect.Min.X, img.Rect.Min.Y+y)
+		for x := 0; x < w; x, o = x+1, o+4 {
+			img.Pix[o] = lut[0][img.Pix[o]]
+			img.Pix[o+1] = lut[1][img.Pix[o+1]]
+			img.Pix[o+2] = lut[2][img.Pix[o+2]]
+		}
+	}
+}
+
 // Theme paper/ink reference colors used both by Paper() and ApplyTheme.
 var (
 	sepiaPaper = color.NRGBA{244, 236, 216, 255}

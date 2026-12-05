@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -46,7 +47,37 @@ func (a *App) layoutSidebar(gtx layout.Context, pal palette) layout.Dimensions {
 	return layout.Dimensions{Size: size}
 }
 
+// updateBookSearch runs the search typed in the sidebar, and Enter /
+// Shift+Enter there step to the next / previous match.
 func (a *App) updateBookSearch(gtx layout.Context) {
+	b := a.book
+	step := 0
+	// Read before the editor does: a single-line editor turns Shift+Enter
+	// into a space.
+	for {
+		ev, ok := gtx.Event(
+			key.Filter{Focus: &b.searchEd, Name: key.NameReturn, Optional: key.ModShift},
+			key.Filter{Focus: &b.searchEd, Name: key.NameEnter, Optional: key.ModShift})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(key.Event); ok && e.State == key.Press {
+			step = 1
+			if e.Modifiers.Contain(key.ModShift) {
+				step = -1
+			}
+		}
+	}
+	if step != 0 && !b.searchDue.IsZero() {
+		b.searchDue = gtx.Now // search what was typed right away
+	}
+	a.runBookSearch(gtx)
+	if step != 0 {
+		a.stepMatch(step)
+	}
+}
+
+func (a *App) runBookSearch(gtx layout.Context) {
 	b := a.book
 	for {
 		ev, ok := b.searchEd.Update(gtx)
@@ -77,6 +108,7 @@ func (a *App) updateBookSearch(gtx layout.Context) {
 	b.searched = q
 	b.searchedIndexed = a.bookIndexed()
 	b.hits = b.hits[:0]
+	b.viewer.SetFindQuery(q)
 	if q == "" || b.id == 0 {
 		return
 	}
@@ -150,6 +182,14 @@ func (a *App) layoutBookSearch(gtx layout.Context, pal palette) layout.Dimension
 			cur := b.viewer.CurrentPage()
 			return material.List(a.th, &b.hitsList).Layout(gtx, len(b.hits), func(gtx layout.Context, i int) layout.Dimensions {
 				h := b.hits[i]
+				if h.count == 0 {
+					if n, ok := b.viewer.FindCount(h.hit.Page); ok {
+						h.count = n
+						if n == 0 {
+							h.count = -1 // none found on the page itself
+						}
+					}
+				}
 				if h.hit.Page == cur {
 					m := op.Record(gtx.Ops)
 					d := layoutHitRow(gtx, a, pal, h, false)
@@ -163,4 +203,36 @@ func (a *App) layoutBookSearch(gtx layout.Context, pal palette) layout.Dimension
 			})
 		}),
 	)
+}
+
+// hitPages lists the pages with results, in book order.
+func (b *book) hitPages() []int {
+	pages := make([]int, 0, len(b.hits))
+	for _, h := range b.hits {
+		pages = append(pages, h.hit.Page)
+	}
+	return pages
+}
+
+// showHit opens a search result at its first match on the page.
+func (a *App) showHit(page int) {
+	b := a.book
+	a.goToPage(page)
+	if !b.reflow.on {
+		b.viewer.FindAt(page, 0)
+	}
+}
+
+// stepMatch goes to the next (dir > 0) or previous search match, across
+// pages. In reflow it opens the match's page.
+func (a *App) stepMatch(dir int) {
+	b := a.book
+	if len(b.hits) == 0 {
+		return
+	}
+	v := b.viewer
+	page, ok := v.StepFind(dir, b.hitPages())
+	if ok && b.reflow.on {
+		a.goToPage(page)
+	}
 }

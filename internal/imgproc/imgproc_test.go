@@ -236,3 +236,28 @@ func BenchmarkApplyTheme(b *testing.B) {
 		ApplyTheme(img, ThemeDark)
 	}
 }
+
+// TestTint: the theme's paper becomes the tint, its ink stays, and on a
+// white page the result is a multiply blend.
+func TestTint(t *testing.T) {
+	tint := color.NRGBA{250, 220, 130, 255}
+	for _, th := range []Theme{ThemeLight, ThemeSepia, ThemeDark} {
+		img := image.NewRGBA(image.Rect(0, 0, 3, 1))
+		for x, c := range []color.NRGBA{th.Paper(), th.Ink(), {128, 128, 128, 255}} {
+			img.SetRGBA(x, 0, color.RGBA(c))
+		}
+		Tint(img, th, tint)
+		if got := img.RGBAAt(0, 0); got != color.RGBA(tint) {
+			t.Errorf("%v: paper became %v, want the tint %v", th, got, tint)
+		}
+		if got := img.RGBAAt(1, 0); got != color.RGBA(th.Ink()) {
+			t.Errorf("%v: ink became %v, want it unchanged", th, got)
+		}
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.SetRGBA(0, 0, color.RGBA{128, 128, 128, 255})
+	Tint(img, ThemeLight, tint)
+	if got := img.RGBAAt(0, 0); got != (color.RGBA{125, 110, 65, 255}) {
+		t.Errorf("grey under a light highlight = %v, want the multiply (125,110,65)", got)
+	}
+}

@@ -46,7 +46,7 @@ make uninstall    # removes the program; your library and notes stay
 - Start screen with a cover grid, reading progress per book, sort by recent, title or date added
 - Collections (right-click a book to add or remove it) and watched folders that are scanned for new PDFs
 - Search across all books: matching titles plus every page where the words appear, with the matches highlighted; accents and case don't matter (`memorias` finds “Memórias”), the last word matches as a prefix, `"quotes"` for exact phrases
-- Search inside the open book (Ctrl+F)
+- Search inside the open book (Ctrl+F): a result opens with every match on the page outlined and the chosen one in view; Enter / Shift+Enter (or F3 / Shift+F3) step through the matches across pages, Esc clears the marks, and a result row shows “· 5” when its page has several
 - Covers and the text index are built in the background (a 334-page novel takes under a second)
 
 **Highlights and notes**
@@ -90,13 +90,14 @@ make uninstall    # removes the program; your library and notes stay
 | Home / End | First / last page |
 | Ctrl+G | Go to page |
 | Ctrl+F | Search in this book |
+| Enter / Shift+Enter (in search), F3 / Shift+F3 | Next / previous search match |
 | Ctrl+C | Copy selected text |
 | Ctrl+B | Bookmark this page |
 | H / 1–5 | Highlight the selection in the last color / in a color (on a highlight: recolor it) |
 | N | Highlight the selection and add a note (on a highlight: edit its note) |
 | Del | Delete the highlight whose popup is open (Ctrl+Z, or Undo on the notice, puts it back) |
 | Ctrl+Enter / Esc | Save the note being written (Cancel discards it) |
-| Esc | Close popup / clear selection |
+| Esc | Close popup / clear selection / clear search marks |
 | ? | Keyboard shortcuts |
 | Ctrl+K | Search the library (on the home screen) |
 | V | Reflow mode on/off (then Ctrl + `+`/`-` change the text size) |

@@ -30,6 +30,7 @@ type Entry struct {
 	Key
 	Op   paint.ImageOp
 	Size image.Point
+	Img  *image.RGBA // the pixels behind Op (shared: never modify)
 
 	bytes   int
 	lastUse uint64
@@ -146,6 +147,13 @@ func (r *Renderer) Best(page, dpi int) (e *Entry, exact bool) {
 	return best, false
 }
 
+// Cached reports whether any image of page is cached, at any resolution.
+func (r *Renderer) Cached(page int) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.cache[page]) > 0
+}
+
 // Close stops the worker and waits until it no longer touches the
 // document (a render in progress finishes first), so the document can be
 // closed safely afterwards. Pending renders are discarded.
@@ -208,6 +216,7 @@ func (r *Renderer) worker() {
 			Key:     k,
 			Op:      paint.NewImageOp(img),
 			Size:    img.Bounds().Size(),
+			Img:     img,
 			bytes:   len(img.Pix),
 			lastUse: r.tick,
 		}
