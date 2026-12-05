@@ -67,7 +67,7 @@ type textSel struct {
 	hasSel      bool
 	selecting   bool
 	pressPos    f32.Point
-	moved       bool
+	dragged     bool // the pointer moved since the press (a drag, not a click)
 	lastClickAt time.Duration
 	lastClickP  f32.Point
 	clicks      int
@@ -281,7 +281,7 @@ func (v *Viewer) markAt(p f32.Point, st render.Style) (int64, bool) {
 // pressText handles a primary press. It returns false when the press is
 // not on text, so the caller can start panning instead.
 func (v *Viewer) pressText(e f32.Point, now time.Duration, st render.Style) bool {
-	v.pressPos, v.moved = e, false
+	v.pressPos, v.dragged = e, false
 	// Multi-click detection, counting only presses that land on text (a
 	// pan followed by a click must not count as a double-click).
 	countClick := func() {
@@ -318,7 +318,7 @@ func (v *Viewer) pressText(e f32.Point, now time.Duration, st render.Style) bool
 		s, en := l.WordAt(k)
 		v.selPage, v.selA, v.selF, v.hasSel = page, s, en, true
 		v.selecting = false
-		v.moved = true // counts as a finished selection on release
+		v.dragged = true // counts as a finished selection on release
 		return true
 	}
 	caret := k
@@ -335,7 +335,7 @@ func (v *Viewer) dragText(e f32.Point, st render.Style) {
 		return
 	}
 	if d := e.Sub(v.pressPos); d.X*d.X+d.Y*d.Y > 16 {
-		v.moved = true
+		v.dragged = true
 	}
 	_, x, y, _ := v.toPage(e, st, v.selPage)
 	l := v.TextLayout(v.selPage)
@@ -354,14 +354,14 @@ func (v *Viewer) dragText(e f32.Point, st render.Style) {
 func (v *Viewer) releaseText(e f32.Point, st render.Style) {
 	wasSelecting := v.selecting
 	v.selecting = false
-	if v.moved && v.hasSel {
+	if v.dragged && v.hasSel {
 		_, s, en, _ := v.Selection()
 		v.events = append(v.events, ViewerEvent{Kind: EventSelected, Page: v.selPage, Start: s, End: en, At: e.Round()})
 		return
 	}
 	// a click
 	v.hasSel = false
-	if l, ok := v.linkAt(e, st); ok && !v.moved {
+	if l, ok := v.linkAt(e, st); ok && !v.dragged {
 		v.events = append(v.events, ViewerEvent{Kind: EventLinkClicked, Link: l, At: e.Round()})
 		return
 	}
@@ -369,7 +369,7 @@ func (v *Viewer) releaseText(e f32.Point, st render.Style) {
 		v.events = append(v.events, ViewerEvent{Kind: EventMarkClicked, ID: id, At: e.Round()})
 		return
 	}
-	if wasSelecting || !v.moved {
+	if wasSelecting || !v.dragged {
 		v.events = append(v.events, ViewerEvent{Kind: EventClicked, At: e.Round()})
 	}
 }

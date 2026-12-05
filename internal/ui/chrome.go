@@ -188,6 +188,10 @@ func (a *App) layoutReader(gtx layout.Context, pal palette) layout.Dimensions {
 				return dims
 			}
 			dims := b.viewer.Layout(gtx, pal.bg, a.theme().Paper(), pal.accent)
+			// The viewer reports releases and clicks while laying out; turn
+			// them into popups now, not on a next frame that may never come
+			// while the mouse is still.
+			a.handleViewerEvents()
 			a.layoutOCRBanner(gtx, pal)
 			a.layoutAnnotOverlays(gtx, pal)
 			a.layoutLinkPreview(gtx, pal)

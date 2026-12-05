@@ -343,7 +343,7 @@ func (v *Viewer) handleInput(gtx layout.Context, st render.Style) {
 			v.primary = e.Buttons.Contain(pointer.ButtonPrimary)
 			v.panning = !v.primary || !v.pressText(e.Position, e.Time, st)
 			if v.panning {
-				v.pressPos, v.moved = e.Position, false
+				v.pressPos, v.dragged = e.Position, false
 			}
 		case pointer.Drag:
 			if !v.dragging {
@@ -353,7 +353,7 @@ func (v *Viewer) handleInput(gtx layout.Context, st render.Style) {
 				d := e.Position.Sub(v.dragLast)
 				v.dragLast = e.Position
 				if d := e.Position.Sub(v.pressPos); d.X*d.X+d.Y*d.Y > 16 {
-					v.moved = true
+					v.dragged = true
 				}
 				v.ScrollBy(-float64(d.X), -float64(d.Y))
 			} else {
@@ -362,7 +362,7 @@ func (v *Viewer) handleInput(gtx layout.Context, st render.Style) {
 		case pointer.Release:
 			if v.dragging && !v.panning {
 				v.releaseText(e.Position, st)
-			} else if v.dragging && !v.moved {
+			} else if v.dragging && !v.dragged {
 				v.hasSel = false
 				if l, ok := v.linkAt(e.Position, st); ok && v.primary {
 					v.events = append(v.events, ViewerEvent{Kind: EventLinkClicked, Link: l, At: e.Position.Round()})
