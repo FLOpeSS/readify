@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sneto/reader/internal/imgproc"
+	"github.com/sneto/reader/internal/render"
 )
 
 // TestPageViewSnapshots renders the page view's search marks:
@@ -76,6 +77,26 @@ func TestPageViewSnapshots(t *testing.T) {
 		}
 		a.setTheme(imgproc.ThemeLight)
 	}
+
+	// --- two pages side by side, with the highlights above ---------------
+	v.SetSpread(true)
+	a.goToPage(page)
+	shot("p03-spread", 14)
+	a.setTheme(imgproc.ThemeDark)
+	a.setStyle(func(s *render.Style) { s.Crop = true })
+	a.goToPage(page)
+	shot("p03-spread-dark-cropped", 14)
+	a.setStyle(func(s *render.Style) { s.Crop = false })
+	a.setTheme(imgproc.ThemeLight)
+	// the end of the book, where a scan's wide answer-key pages stand alone
+	n := b.doc.PageCount()
+	a.goToPage(max(0, n-24))
+	v.ZoomBy(0.6)
+	shot("p04-spread-near-end", 14)
+	a.goToPage(0)
+	v.SetFitWidth()
+	shot("p05-spread-cover", 14)
+	v.SetSpread(false)
 }
 
 // frequentWord is a word of 6+ letters found on many of pages [from,to).

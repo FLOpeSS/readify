@@ -234,8 +234,7 @@ func (v *Viewer) pageRect(i int) image.Rectangle {
 	if v.contentW < float64(v.viewSize.X) {
 		offX = (float64(v.viewSize.X) - v.contentW) / 2
 	}
-	inner := v.contentW - 2*v.gap
-	x := math.Round(offX + v.gap + (inner-v.widths[i])/2)
+	x := math.Round(offX + v.gap + v.lefts[i])
 	y := math.Round(v.tops[i] - v.scrollY())
 	return image.Rect(int(x), int(y), int(x+v.widths[i]), int(y+v.heights[i]))
 }
@@ -248,7 +247,7 @@ func (v *Viewer) toPage(p f32.Point, st render.Style, clampTo int) (page int, x,
 	}
 	page = clampTo
 	if page < 0 {
-		page = v.pageAt(v.scrollY() + float64(p.Y))
+		page = v.pageUnder(p)
 	}
 	r := v.pageRect(page)
 	if clampTo < 0 && !(image.Point{X: int(p.X), Y: int(p.Y)}).In(r) {

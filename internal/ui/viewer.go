@@ -35,6 +35,7 @@ type Viewer struct {
 	r   *render.Renderer
 
 	FitWidth bool
+	Spread   bool    // facing pages side by side (see spread.go)
 	Zoom     float64 // 1.0 = 100% (1pt = 96/72 px at 1x display scale)
 
 	anchorPage int
@@ -47,6 +48,7 @@ type Viewer struct {
 	tops     []float64
 	heights  []float64
 	widths   []float64
+	lefts    []float64 // x of each page in the strip (pages share a row in a spread)
 	pagePx   []float64 // px per pt of each page (below pxPerPt for pages shrunk to fit)
 	sortBuf  []float64 // reused when finding the typical page width
 	total    float64
@@ -181,66 +183,115 @@ func (v *Viewer) effSize(i int, st render.Style) pdf.Size {
 	return s
 }
 
-// computeLayout fills tops/heights/widths for the current zoom and window.
+// computeLayout fills tops/heights/widths/lefts for the current zoom and
+// window. In spread mode facing pages share a row (see spreadPairs).
 func (v *Viewer) computeLayout(gtx layout.Context, st render.Style) {
 	n := v.doc.PageCount()
 	if cap(v.tops) < n {
 		v.tops = make([]float64, n)
 		v.heights = make([]float64, n)
 		v.widths = make([]float64, n)
+		v.lefts = make([]float64, n)
 		v.pagePx = make([]float64, n)
 	}
-	v.tops, v.heights, v.widths, v.pagePx = v.tops[:n], v.heights[:n], v.widths[:n], v.pagePx[:n]
+	v.tops, v.heights, v.widths, v.lefts, v.pagePx = v.tops[:n], v.heights[:n], v.widths[:n], v.lefts[:n], v.pagePx[:n]
 	v.gap = float64(gtx.Dp(16))
+	gutter := 0.0
+	var pairs []bool
+	if v.Spread {
+		gutter = float64(gtx.Dp(spreadGutter))
+		pairs = v.spreadPairs()
+	}
 	pxPerPtAt1 := float64(gtx.Metric.PxPerDp) * 96 / 72
 
 	// Fit width fits the book's typical page, not its widest: one scanned
 	// spread or fold-out at the back would otherwise shrink every page.
-	// Pages wider than the window are shrunk to fit on their own.
+	// Pages wider than the window are shrunk to fit on their own. A
+	// spread fits two typical pages into the window, height included.
 	fitMax := math.Inf(1)
 	if v.FitWidth {
 		avail := float64(v.viewSize.X) - 2*v.gap
-		v.Zoom = clampF(avail/(v.typicalWidth(st)*pxPerPtAt1), minZoom, maxZoom)
+		if v.Spread {
+			tw, th := v.typicalSize(st)
+			availH := float64(v.viewSize.Y-v.PadTop-v.PadBottom) - 2*v.gap
+			z := (avail - gutter) / (2 * tw * pxPerPtAt1)
+			if availH > 0 {
+				z = math.Min(z, availH/(th*pxPerPtAt1))
+			}
+			v.Zoom = clampF(z, minZoom, maxZoom)
+		} else {
+			tw, _ := v.typicalSize(st)
+			v.Zoom = clampF(avail/(tw*pxPerPtAt1), minZoom, maxZoom)
+		}
 		if avail > 0 {
 			fitMax = avail
 		}
 	}
 	v.pxPerPt = v.Zoom * pxPerPtAt1
 
-	y := v.gap + float64(v.PadTop)
-	widest := 0.0
-	for i := 0; i < n; i++ {
+	size := func(i int, max float64) {
 		s := v.effSize(i, st)
 		px := v.pxPerPt
-		if s.W*px > fitMax {
-			px = fitMax / s.W
+		if s.W*px > max {
+			px = max / s.W
 		}
 		v.pagePx[i] = px
-		v.tops[i] = y
 		// At least 1px so tiny pages never cause divisions by zero.
 		v.widths[i] = math.Max(1, math.Round(s.W*px))
 		v.heights[i] = math.Max(1, math.Round(s.H*px))
+	}
+	y := v.gap + float64(v.PadTop)
+	widest := 0.0
+	for i := 0; i < n; i++ {
+		if i+1 < n && pairs != nil && pairs[i] {
+			half := (fitMax - gutter) / 2
+			size(i, half)
+			size(i+1, half)
+			v.tops[i], v.tops[i+1] = y, y
+			v.lefts[i], v.lefts[i+1] = 0, v.widths[i]+gutter // relative to the row for now
+			widest = math.Max(widest, v.widths[i]+gutter+v.widths[i+1])
+			y += math.Max(v.heights[i], v.heights[i+1]) + v.gap
+			i++
+			continue
+		}
+		size(i, fitMax)
+		v.tops[i], v.lefts[i] = y, 0
 		widest = math.Max(widest, v.widths[i])
 		y += v.heights[i] + v.gap
+	}
+	// center each row in the widest one
+	for i := 0; i < n; i++ {
+		row := v.widths[i]
+		if e := v.rowEnd(i); e > i {
+			row = v.lefts[e] + v.widths[e]
+		}
+		off := (widest - row) / 2
+		for k := i; k <= v.rowEnd(i); k++ {
+			v.lefts[k] += off
+		}
+		i = v.rowEnd(i)
 	}
 	v.total = y + float64(v.PadBottom)
 	v.contentW = widest + 2*v.gap
 	v.clampX()
 }
 
-// typicalWidth is the median page width in points: what most pages of
-// the book measure, ignoring a few oversized ones.
-func (v *Viewer) typicalWidth(st render.Style) float64 {
+// typicalSize is the median page width and height in points: what most
+// pages of the book measure, ignoring a few oversized ones.
+func (v *Viewer) typicalSize(st render.Style) (w, h float64) {
 	n := v.doc.PageCount()
 	if n == 0 {
-		return 1
+		return 1, 1
 	}
-	v.sortBuf = v.sortBuf[:0]
-	for i := 0; i < n; i++ {
-		v.sortBuf = append(v.sortBuf, v.effSize(i, st).W)
+	median := func(f func(pdf.Size) float64) float64 {
+		v.sortBuf = v.sortBuf[:0]
+		for i := 0; i < n; i++ {
+			v.sortBuf = append(v.sortBuf, f(v.effSize(i, st)))
+		}
+		sort.Float64s(v.sortBuf)
+		return math.Max(1, v.sortBuf[n/2])
 	}
-	sort.Float64s(v.sortBuf)
-	return math.Max(1, v.sortBuf[n/2])
+	return median(func(s pdf.Size) float64 { return s.W }), median(func(s pdf.Size) float64 { return s.H })
 }
 
 // pageDPI is the resolution page i is drawn at.
@@ -271,10 +322,15 @@ func (v *Viewer) setScrollY(y float64) {
 	}
 }
 
-// pageAt returns the last page whose top is at or above y.
+// pageAt returns the last page whose top is at or above y (the left
+// page of a spread).
 func (v *Viewer) pageAt(y float64) int {
 	i := sort.Search(len(v.tops), func(i int) bool { return v.tops[i] > y })
-	return clampInt(i-1, 0, len(v.tops)-1)
+	i = clampInt(i-1, 0, len(v.tops)-1)
+	for i > 0 && v.tops[i-1] == v.tops[i] {
+		i--
+	}
+	return i
 }
 
 func (v *Viewer) clampX() {
@@ -443,13 +499,12 @@ func (v *Viewer) Layout(gtx layout.Context, bg, paper, accent color.NRGBA) layou
 		offX = (float64(v.viewSize.X) - v.contentW) / 2
 	}
 	first := v.pageAt(sy)
-	last := v.pageAt(sy + float64(v.viewSize.Y))
+	last := v.rowEnd(v.pageAt(sy + float64(v.viewSize.Y)))
 	v.r.Want(v.wantKeys(first, last, v.r.Cached))
 	v.prefetchLayouts(first, last)
 
-	inner := v.contentW - 2*v.gap
 	for i := first; i <= last; i++ {
-		x := offX + v.gap + (inner-v.widths[i])/2
+		x := offX + v.gap + v.lefts[i]
 		y := v.tops[i] - sy
 		v.drawPage(gtx, i, v.pageDPI(i), image.Pt(int(math.Round(x)), int(math.Round(y))), paper, accent, st)
 	}

@@ -74,6 +74,7 @@ make uninstall    # removes the program; your library and notes stay
 **Reading**
 
 - Continuous scrolling, smooth zoom (Ctrl + wheel zooms around the cursor), drag to pan
+- Two pages side by side (S, or “Two pages side by side” in the Aa panel): facing pages as in the printed book, the cover alone, fitted to the window; pages that are already double spreads (wider than tall) stand alone. Remembered per book
 - Light, Sepia and Dark themes that recolor the page but keep colors recognizable
 - Automatic margin cropping (separate for left and right pages)
 - Table of contents sidebar that follows your position
@@ -86,7 +87,7 @@ make uninstall    # removes the program; your library and notes stay
 |---|---|
 | J / K, ↓ / ↑ | Scroll |
 | Space / Shift+Space, PgDn / PgUp | Next / previous screen |
-| → / ← | Next / previous page (in Reflow: next / previous screen) |
+| → / ← | Next / previous page or spread (in Reflow: next / previous screen) |
 | Home / End | First / last page |
 | Ctrl+G | Go to page |
 | Ctrl+F | Search in this book |
@@ -101,6 +102,7 @@ make uninstall    # removes the program; your library and notes stay
 | ? | Keyboard shortcuts |
 | Ctrl+K | Search the library (on the home screen) |
 | V | Reflow mode on/off (then Ctrl + `+`/`-` change the text size) |
+| S | Two pages side by side on/off |
 | L | Read aloud / pause |
 | R | Reading ruler (then J/K move it) |
 | Alt+← / Alt+→, Backspace | Back / forward after following a link |

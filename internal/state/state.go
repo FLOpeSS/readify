@@ -18,6 +18,7 @@ type BookState struct {
 	Offset     float64   `json:"offset"`
 	Zoom       float64   `json:"zoom"`
 	Crop       bool      `json:"crop"`
+	Spread     bool      `json:"spread,omitempty"`    // two pages side by side
 	Reflow     bool      `json:"reflow,omitempty"`    // reading in reflow mode
 	ReflowAt   int       `json:"reflowAt,omitempty"`  // first visible reflow block
 	ReflowOff  int       `json:"reflowOff,omitempty"` // pixels scrolled into it

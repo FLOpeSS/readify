@@ -68,6 +68,7 @@ type chromeUI struct {
 	zoomIn        widget.Clickable
 	zoomFit       widget.Clickable
 	cropToggle    widget.Clickable
+	spreadToggle  widget.Clickable
 	rulerToggle   widget.Clickable
 	sizeDown      widget.Clickable
 	sizeUp        widget.Clickable
@@ -661,7 +662,10 @@ func (a *App) layoutTextPanel(gtx layout.Context, pal palette) layout.Dimensions
 	}
 	if !b.reflow.on {
 		zoom := fmt.Sprintf("%d%%", int(b.viewer.EffectiveZoom()*100+0.5))
-		if b.viewer.FitWidth {
+		switch {
+		case b.viewer.FitWidth && b.viewer.Spread:
+			zoom = "Fit pages · " + zoom
+		case b.viewer.FitWidth:
 			zoom = "Fit width · " + zoom
 		}
 		st := b.r.Style()
@@ -670,6 +674,9 @@ func (a *App) layoutTextPanel(gtx layout.Context, pal palette) layout.Dimensions
 			stepper(&c.zoomOut, &c.zoomFit, &c.zoomIn, zoom),
 			gap,
 			label("Page"),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return a.toggleRow(gtx, &c.spreadToggle, "Two pages side by side", b.viewer.Spread, pal)
+			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return a.toggleRow(gtx, &c.cropToggle, "Crop margins", st.Crop, pal)
 			}),
@@ -759,8 +766,8 @@ var shortcutGroups = []struct {
 	keys  [][2]string
 }{
 	{"Reading", [][2]string{
-		{"J / K, ↓ / ↑", "Scroll"}, {"Space / PgDn", "Next screen"}, {"Shift+Space / PgUp", "Previous screen"}, {"→ / ←", "Next / previous page (screen in Reflow)"},
-		{"Home / End", "Start / end of the book"}, {"Ctrl+G", "Go to page"}, {"V", "Reflow text on / off"},
+		{"J / K, ↓ / ↑", "Scroll"}, {"Space / PgDn", "Next screen"}, {"Shift+Space / PgUp", "Previous screen"}, {"→ / ←", "Next / previous page or spread (screen in Reflow)"},
+		{"Home / End", "Start / end of the book"}, {"Ctrl+G", "Go to page"}, {"V", "Reflow text on / off"}, {"S", "Two pages side by side"},
 		{"Ctrl + + / − / 0", "Zoom in / out / fit"}, {"D", "Next theme"}, {"C", "Crop margins"}, {"F11", "Full screen"},
 	}},
 	{"Tools", [][2]string{
@@ -921,6 +928,9 @@ func (a *App) handleChromeClicks(gtx layout.Context) bool {
 	}
 	if c.zoomFit.Clicked(gtx) {
 		v.SetFitWidth()
+	}
+	if c.spreadToggle.Clicked(gtx) {
+		v.SetSpread(!v.Spread)
 	}
 	if c.cropToggle.Clicked(gtx) {
 		a.setStyle(func(s *render.Style) { s.Crop = !s.Crop })

@@ -282,6 +282,7 @@ func (a *App) openAt(path string, page int) {
 		b.viewer.FitWidth = false
 		b.viewer.Zoom = saved.Zoom
 	}
+	b.viewer.Spread = saved.Spread
 	b.tocList.Axis = layout.Vertical
 	b.hitsList.Axis = layout.Vertical
 	b.searchEd = widget.Editor{SingleLine: true}
@@ -438,6 +439,7 @@ func (a *App) saveNow() {
 			Offset:     clampF(frac, -1, 1),
 			Zoom:       zoom,
 			Crop:       b.r.Style().Crop,
+			Spread:     b.viewer.Spread,
 			Reflow:     b.reflow.on,
 			ReflowAt:   b.reflow.list.Position.First,
 			PaceSPP:    b.pace.State().SecondsPerPage,
@@ -597,6 +599,7 @@ func (a *App) handleKeys(gtx layout.Context) {
 			key.Filter{Name: key.NameDeleteForward},
 			key.Filter{Name: "Z", Required: ctrlMod},
 			key.Filter{Name: key.NameF3, Optional: shiftMod},
+			key.Filter{Name: "S"},
 		)
 	}
 	for {
@@ -727,9 +730,13 @@ func (a *App) handleKeys(gtx layout.Context) {
 		case key.NamePageUp:
 			v.PageStep(-1)
 		case key.NameRightArrow:
-			v.GoToPage(v.CurrentPage() + 1)
+			v.StepPage(1)
 		case key.NameLeftArrow:
-			v.GoToPage(v.CurrentPage() - 1)
+			v.StepPage(-1)
+		case "S":
+			if !b.reflow.on {
+				v.SetSpread(!v.Spread)
+			}
 		case key.NameHome:
 			v.GoToPage(0)
 		case key.NameEnd:
