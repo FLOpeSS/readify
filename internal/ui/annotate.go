@@ -382,7 +382,7 @@ func (a *App) export(path string) {
 		}
 	}
 	var buf bytes.Buffer
-	if err := library.ExportMarkdown(&buf, b.title, b.author, chapters, b.ann.annots); err != nil {
+	if err := library.ExportMarkdownPages(&buf, b.title, b.author, chapters, b.ann.annots, a.pageName); err != nil {
 		a.flash("Export failed: " + err.Error())
 		return
 	}
@@ -514,7 +514,7 @@ func (a *App) layoutNoteEditor(gtx layout.Context, pal palette) {
 		dims := layout.UniformInset(18).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					l := material.Caption(a.th, fmt.Sprintf("Note · page %d", an.Page+1))
+					l := material.Caption(a.th, "Note · page "+a.pageName(an.Page))
 					l.Color = pal.barMuted
 					return l.Layout(gtx)
 				}),
@@ -633,7 +633,7 @@ func (a *App) layoutNoteRow(gtx layout.Context, r *annotRow, pal palette) layout
 			dims := layout.Inset{Top: 8, Bottom: 8, Left: 14, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						label := fmt.Sprintf("Page %d", an.Page+1)
+						label := "Page " + a.pageName(an.Page)
 						if an.Kind == library.AnnotBookmark {
 							label = "Bookmark · " + label
 						}

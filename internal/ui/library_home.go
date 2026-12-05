@@ -67,6 +67,7 @@ type homeUI struct {
 type hlRow struct {
 	ann   library.Annotation
 	title string
+	page  string // as the book prints it
 	click widget.Clickable
 }
 
@@ -115,9 +116,10 @@ func (v *libraryView) reloadHome() {
 				title = librarian.CleanTitle(b.Title)
 			}
 			anns, _ := a.db.Annotations(path)
+			labels := loadLabels(path)
 			for _, an := range anns {
 				if an.Kind == library.AnnotHighlight {
-					v.hlRows = append(v.hlRows, &hlRow{ann: an, title: title})
+					v.hlRows = append(v.hlRows, &hlRow{ann: an, title: title, page: labels.Name(an.Page)})
 				}
 			}
 		}
@@ -1082,7 +1084,7 @@ func (v *libraryView) layoutHighlights(gtx layout.Context, pal palette) layout.D
 										layout.Rigid(func(gtx layout.Context) layout.Dimensions { return colorDot(gtx, swatch(r.ann.Color), 8) }),
 										layout.Rigid(layout.Spacer{Width: 8}.Layout),
 										layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-											l := material.Caption(a.th, fmt.Sprintf("%s · page %d", r.title, r.ann.Page+1))
+											l := material.Caption(a.th, r.title+" · page "+r.page)
 											l.Color = pal.barMuted
 											l.MaxLines = 1
 											return l.Layout(gtx)

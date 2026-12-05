@@ -9,7 +9,6 @@ import (
 	"log"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -295,6 +294,7 @@ func (a *App) openAt(path string, page int) {
 		}
 	}
 	b.ocr.isCopy = isCopy
+	saveLabels(path, doc.PageLabels()) // for the Highlights view
 	b.ocr.noticeOff = saved.ScanNotice
 	a.checkScanned()
 	a.loadAnnots()
@@ -805,8 +805,9 @@ func (a *App) handleClicks(gtx layout.Context) {
 				break
 			}
 			if s, ok := ev.(widget.SubmitEvent); ok {
-				if n, err := strconv.Atoi(strings.TrimSpace(s.Text)); err == nil {
-					a.goToPage(n - 1)
+				// a printed page number ("xii", "41") or the page's place
+				if p, ok := b.doc.PageLabels().Find(s.Text, b.doc.PageCount()); ok {
+					a.goToPage(p)
 				}
 				refocus = true
 			}
@@ -934,7 +935,7 @@ func (a *App) layoutTOCList(gtx layout.Context, pal palette, items []pdf.Outline
 								if it.Page < 0 {
 									return layout.Dimensions{}
 								}
-								l := material.Caption(a.th, "  "+strconv.Itoa(it.Page+1))
+								l := material.Caption(a.th, "  "+a.pageName(it.Page))
 								l.Color = pal.faint
 								return l.Layout(gtx)
 							}),
