@@ -159,8 +159,8 @@ func (a *App) copyText(gtx layout.Context, s string) {
 
 func (a *App) selectionText() string {
 	if u := &a.book.reflow.sel; a.book.reflow.on {
-		if s, ok := u.sels[u.selBlock]; ok {
-			return strings.TrimSpace(s.SelectedText()) // without an indent
+		if _, ok := u.sels[u.selBlock]; ok {
+			return a.reflowSelectedText() // the book's text, not the line ends shown
 		}
 		return ""
 	}

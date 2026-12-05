@@ -166,7 +166,13 @@ func TestAuditSnapshots(t *testing.T) {
 		t.Logf("reflow jump to %q (page %d)", ch.Title, ch.Page+1)
 		a.prefs.ReflowIndent = true
 		shot("a13b-reflow-indented", 6)
-		a.prefs.ReflowIndent = false
+		a.prefs.ReflowJustify, a.prefs.ReflowHyphens = true, true
+		shot("a13c-reflow-justified", 6)
+		a.prefs.ReflowMeasure = reflowMeasures[0]
+		shot("a13d-reflow-justified-narrow", 6)
+		a.prefs.ReflowJustify, a.prefs.ReflowMeasure = false, reflowMeasures[1]
+		shot("a13e-reflow-hyphenated-ragged", 6)
+		a.prefs.ReflowIndent, a.prefs.ReflowHyphens = false, false
 		a.toggleReflow()
 	}
 

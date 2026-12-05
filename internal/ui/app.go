@@ -110,6 +110,7 @@ type App struct {
 	msgCh    chan string // messages from background goroutines
 	choosing bool
 	charW    map[charWKey]float64 // average character width per font and size (Reflow's column)
+	spaces   map[charWKey]spaceSet // space and hyphen widths per font and size (justified Reflow)
 	errMsg   string
 	errUntil time.Time
 	undo     func() // what the toast's Undo button (and Ctrl+Z) does

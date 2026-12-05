@@ -22,7 +22,8 @@ var reflowMeasures = []float64{60, 68, 80}
 // book's, which are also the default for a book read for the first time).
 func (a *App) typo() *state.Typography {
 	p := a.prefs
-	return &state.Typography{Size: p.ReflowSize, Line: p.ReflowLine, Measure: p.ReflowMeasure, Sans: p.ReflowSans, Indent: p.ReflowIndent}
+	return &state.Typography{Size: p.ReflowSize, Line: p.ReflowLine, Measure: p.ReflowMeasure, Sans: p.ReflowSans, Indent: p.ReflowIndent,
+		Justify: p.ReflowJustify, Hyphens: p.ReflowHyphens}
 }
 
 // useTypo applies a book's saved text settings.
@@ -41,6 +42,7 @@ func (a *App) useTypo(t *state.Typography) {
 		p.ReflowMeasure = t.Measure
 	}
 	p.ReflowSans, p.ReflowIndent = t.Sans, t.Indent
+	p.ReflowJustify, p.ReflowHyphens = t.Justify, t.Hyphens
 }
 
 // measureFromWidth carries an old column choice in dp (540, 680, 900)

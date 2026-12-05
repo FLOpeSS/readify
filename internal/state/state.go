@@ -46,6 +46,8 @@ type Prefs struct {
 	// ReflowWidth, kept to carry an old choice over).
 	ReflowMeasure float64 `json:"reflowMeasure,omitempty"`
 	ReflowIndent  bool    `json:"reflowIndent,omitempty"` // first-line indents, no space between paragraphs
+	ReflowJustify bool    `json:"reflowJustify,omitempty"`
+	ReflowHyphens bool    `json:"reflowHyphens,omitempty"` // break words at line ends
 	// HighlightColor is the last highlight color picked (H uses it).
 	HighlightColor int `json:"highlightColor,omitempty"`
 }
@@ -58,6 +60,8 @@ type Typography struct {
 	Measure float64 `json:"measure,omitempty"` // column width in characters
 	Sans    bool    `json:"sans,omitempty"`
 	Indent  bool    `json:"indent,omitempty"`
+	Justify bool    `json:"justify,omitempty"`
+	Hyphens bool    `json:"hyphens,omitempty"`
 }
 
 // RecentEntry is a book state paired with its on-disk path.

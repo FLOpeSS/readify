@@ -3,6 +3,7 @@ package ui
 import (
 	"image"
 	"image/color"
+	"strings"
 	"unicode"
 
 	"gioui.org/f32"
@@ -35,7 +36,7 @@ type reflowSel struct {
 	sels     map[int]*widget.Selectable // per block laid out
 	src      map[int][]srcPos           // per block, built on first use
 	origin   map[int]image.Point        // text's top-left inside its block
-	lead     map[int]int                // runes shown before a block's text (an indent)
+	shown    map[int]*shownText         // each block as shown: indent, line ends, hyphens
 	selBlock int                        // block holding the selection, -1 none
 	ptrTag   tag
 	release  *f32.Point // a release to act on after the text is laid out
@@ -214,10 +215,10 @@ func (a *App) drawReflowMarks(gtx layout.Context, i int, sel *widget.Selectable,
 		return src
 	}
 	var regs []widget.Region
-	lead := u.sel.lead[i]
+	shown := &u.sel.shown[i].t
 	fill := func(runs [][2]int, col color.NRGBA, id int64) {
 		for _, run := range runs {
-			regs = sel.Regions(run[0]+lead, run[1]+lead, regs[:0])
+			regs = sel.Regions(shown.ShownAt(run[0]), shown.ShownAt(run[1]), regs[:0])
 			for _, rg := range regs {
 				r := rg.Bounds
 				// a little less than the line box, so marked lines don't merge
@@ -361,6 +362,11 @@ func (a *App) reflowPointerEnd(gtx layout.Context, size image.Point) {
 			delete(u.sels, i)
 		}
 	}
+	for i := range u.shown {
+		if _, shown := r.heights[i]; !shown && i != u.selBlock {
+			delete(u.shown, i)
+		}
+	}
 
 	// Watch the pointer over the text without taking it from the text.
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
@@ -377,10 +383,34 @@ func (a *App) reflowSelection() ([]pageRange, bool) {
 	if !ok || s.SelectionLen() == 0 {
 		return nil, false
 	}
-	lo, hi := s.Selection()
-	lead := u.lead[u.selBlock]
-	rs := rangesOf(a.reflowSrc(u.selBlock), min(lo, hi)-lead, max(lo, hi)-lead)
+	lo, hi := a.reflowSelSrc()
+	rs := rangesOf(a.reflowSrc(u.selBlock), lo, hi)
 	return rs, len(rs) > 0
+}
+
+// reflowSelSrc is the reflow selection as runes [lo, hi) of its block's
+// own text: without the indent, line ends and hyphens shown with it.
+func (a *App) reflowSelSrc() (lo, hi int) {
+	u := &a.book.reflow.sel
+	s, ok := u.sels[u.selBlock]
+	sh, ok2 := u.shown[u.selBlock]
+	if !ok || !ok2 {
+		return 0, 0
+	}
+	l, h := s.Selection()
+	return sh.t.SrcAt(min(l, h)), sh.t.SrcAt(max(l, h))
+}
+
+// reflowSelectedText is the text of the reflow selection, as the book has
+// it.
+func (a *App) reflowSelectedText() string {
+	lo, hi := a.reflowSelSrc()
+	u := &a.book.reflow
+	if u.sel.selBlock < 0 || u.sel.selBlock >= len(u.blocks) || hi <= lo {
+		return ""
+	}
+	rs := []rune(u.blocks[u.sel.selBlock].Text)
+	return strings.TrimSpace(string(rs[min(lo, len(rs)):min(hi, len(rs))]))
 }
 
 // ---- the selection in either view

@@ -71,6 +71,8 @@ type chromeUI struct {
 	spreadToggle  widget.Clickable
 	rulerToggle   widget.Clickable
 	indentToggle  widget.Clickable
+	justifyToggle widget.Clickable
+	hyphenToggle  widget.Clickable
 	sizeDown      widget.Clickable
 	sizeUp        widget.Clickable
 	fontClicks    [2]widget.Clickable
@@ -710,6 +712,12 @@ func (a *App) layoutTextPanel(gtx layout.Context, pal palette) layout.Dimensions
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return a.toggleRow(gtx, &c.indentToggle, "Indent paragraphs", p.ReflowIndent, pal)
 			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return a.toggleRow(gtx, &c.justifyToggle, "Justify", p.ReflowJustify, pal)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return a.toggleRow(gtx, &c.hyphenToggle, "Hyphenate", p.ReflowHyphens, pal)
+			}),
 		)
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
@@ -953,6 +961,14 @@ func (a *App) handleChromeClicks(gtx layout.Context) bool {
 	}
 	if c.indentToggle.Clicked(gtx) {
 		a.prefs.ReflowIndent = !a.prefs.ReflowIndent
+		a.markDirty()
+	}
+	if c.justifyToggle.Clicked(gtx) {
+		a.prefs.ReflowJustify = !a.prefs.ReflowJustify
+		a.markDirty()
+	}
+	if c.hyphenToggle.Clicked(gtx) {
+		a.prefs.ReflowHyphens = !a.prefs.ReflowHyphens
 		a.markDirty()
 	}
 	if c.rulerToggle.Clicked(gtx) {

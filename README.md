@@ -60,6 +60,7 @@ make uninstall    # removes the program; your library and notes stay
 **Reflow and scanned books**
 
 - Reflow mode (V or “Reflow”): the book's text re-laid out as one column in your font (serif or sans), size, line spacing and width, in the current theme. Paragraphs, chapter headings, dialogue and words hyphenated across lines are rebuilt from the page layout; running headers, page numbers and margin text are dropped. Switching back and forth keeps your place, and each book remembers its mode
+- Reflow text can be justified and hyphenated (two switches in “Aa”). Lines are chosen for the whole paragraph at once, as TeX does, so spacing stays even, and a word's tail is never left alone on a paragraph's last line. Hyphenation uses TeX's patterns for Portuguese, English, Spanish, French, Italian and German, chosen by the book's detected language (patterns and their licences: `internal/hyphen/patterns/NOTICE.md`). A word broken over two lines is still one word to select, copy, define and highlight
 - Scanned books are detected; “Make searchable” runs OCR (OCRmyPDF + Tesseract) to create a copy with a text layer in `~/.local/share/pdfreader/ocr/`, so search, selection, highlights, read aloud and reflow work on scans. The original file is never changed, and notes and reading position stay attached to it
 - Scans that came with a poor text layer (a scanner's own OCR, e.g. “comissllo” for “comissão”) are recognized by their pages being single pictures under the text. In Reflow a notice says so, with “Read the text again” (each page is read anew from its image) and “Page view”; it can be dismissed per book, and the same action stays in the ⋯ menu
 - On scanned books, selections and highlights snap to the printed words: the text layer's letter positions are often a little off the page image, so each highlight's ends are moved onto the word's ink (a gap as wide as a word space stops it)
@@ -132,6 +133,8 @@ make uninstall    # removes the program; your library and notes stay
 | `internal/textproc` | Sentence splitting and language detection |
 | `internal/dict` | Word lookup: StarDict reader and Wiktionary client |
 | `internal/reflow` | Page layout analysis: paragraphs and headings for reflow mode |
+| `internal/linebreak` | Sets Reflow paragraphs into lines: justified (total fit) or ragged, with hyphens |
+| `internal/hyphen` | Liang hyphenation with TeX's hyph-utf8 patterns |
 | `internal/ocr` | Scan detection and OCR via OCRmyPDF |
 | `internal/pace` | Reading pace and time-left estimates |
 | `internal/state` | Saved reading positions and preferences (`~/.config/pdfreader/state.json`) |

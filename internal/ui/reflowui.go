@@ -6,7 +6,6 @@ import (
 	"image"
 	"image/color"
 	"log"
-	"strings"
 	"sync/atomic"
 
 	"gioui.org/font"
@@ -395,7 +394,7 @@ func (a *App) reflowBlock(gtx layout.Context, i, side int, face font.Typeface, i
 	}
 	sz := unit.Sp(p.ReflowSize)
 	lead := a.reflowLead(i)
-	l := material.Label(a.th, sz, strings.Repeat("\u2003", lead)+blk.Text)
+	l := material.Label(a.th, sz, "")
 	l.Font.Typeface = face
 	l.Color = ink
 	l.LineHeightScale = float32(p.ReflowLine)
@@ -404,6 +403,7 @@ func (a *App) reflowBlock(gtx layout.Context, i, side int, face font.Typeface, i
 	sel := a.reflowSelectable(i)
 	l.State = sel
 	body := func(gtx layout.Context) layout.Dimensions {
+		l.Text = a.reflowShown(gtx, i, lead, face, l.TextSize, gtx.Constraints.Max.X).Shown
 		m := op.Record(gtx.Ops)
 		d := l.Layout(gtx)
 		call := m.Stop()
@@ -428,9 +428,8 @@ func (a *App) reflowBlock(gtx layout.Context, i, side int, face font.Typeface, i
 		textIn.Bottom = unit.Dp(p.ReflowSize * 1.3)
 	}
 	if u.sel.origin == nil {
-		u.sel.origin, u.sel.lead = map[int]image.Point{}, map[int]int{}
+		u.sel.origin = map[int]image.Point{}
 	}
-	u.sel.lead[i] = lead
 	u.sel.origin[i] = image.Pt(gtx.Dp(in.Left), gtx.Dp(in.Top)+gtx.Dp(textIn.Top))
 	return in.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return textIn.Layout(gtx, body)
