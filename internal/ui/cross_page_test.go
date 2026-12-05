@@ -8,6 +8,7 @@ import (
 	"gioui.org/io/pointer"
 
 	"github.com/sneto/reader/internal/library"
+	"github.com/sneto/reader/internal/pdf"
 )
 
 // breakOnScreen scrolls to a page break whose last word above and first
@@ -32,7 +33,7 @@ func breakOnScreen(t *testing.T, h *appHarness) (p, ws, we int, from, to image.R
 			}
 		}
 		for k := 0; k < len(l1.Chars) && we < 0; k++ {
-			if s, e := l1.WordAt(k); e-s >= 3 && len(l1.Rects(e-1, e)) > 0 {
+			if s, e := l1.WordAt(k); e-s >= 3 && len(l1.Rects(e-1, e)) > 0 && sideBySide(l1.Chars[s:e]) {
 				we = e
 			}
 		}
@@ -56,6 +57,18 @@ func breakOnScreen(t *testing.T, h *appHarness) (p, ws, we int, from, to image.R
 	return
 }
 
+// sideBySide reports whether a word's letters follow each other left to
+// right (a poor OCR layer can stack them at one place, where no pointer
+// can pick one).
+func sideBySide(cs []pdf.Char) bool {
+	for i := 1; i < len(cs); i++ {
+		if cs[i].Box.X0 < cs[i-1].Box.X1-0.001 {
+			return false
+		}
+	}
+	return true
+}
+
 // TestSelectAcrossPageBreak: a drag from the last line of a page to the
 // first line of the next selects both parts, offers the popup, and makes a
 // highlight on each page.
@@ -67,8 +80,9 @@ func TestSelectAcrossPageBreak(t *testing.T) {
 	mid := func(r image.Rectangle, x int) f32.Point { return f32.Pt(float32(x), float32((r.Min.Y+r.Max.Y)/2)) }
 	h.pointer(pointer.Press, mid(from, from.Min.X+1))
 	h.pointer(pointer.Move, f32.Pt(float32(from.Max.X+20), float32((from.Max.Y+to.Min.Y)/2))) // across the gap
-	h.pointer(pointer.Move, mid(to, to.Max.X-1))
-	h.pointer(pointer.Release, mid(to, to.Max.X-1))
+	// just past the word's last letter (OCR letter boxes are uneven)
+	h.pointer(pointer.Move, mid(to, to.Max.X+1))
+	h.pointer(pointer.Release, mid(to, to.Max.X+1))
 
 	rs := v.SelectionRanges()
 	if len(rs) != 2 || rs[0].Page != p || rs[1].Page != p+1 || rs[0].Start != ws || rs[1].Start != 0 || rs[1].End != we {

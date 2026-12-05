@@ -206,7 +206,7 @@ func (a *App) buildReflow() {
 	b.bgWG.Add(1)
 	go func() {
 		defer b.bgWG.Done()
-		if an, ok := reflow.LoadCache(file); ok {
+		if an, ok := reflow.LoadCache(file); file != "" && ok {
 			u.done.Store(int32(doc.PageCount()))
 			ch <- an
 			inv()
@@ -225,7 +225,9 @@ func (a *App) buildReflow() {
 			}
 		}
 		an := reflow.Analyze(pages)
-		if err := reflow.SaveCache(file, an); err != nil {
+		if file == "" {
+			// a document with no file behind it (tests): nothing to key on
+		} else if err := reflow.SaveCache(file, an); err != nil {
 			log.Printf("text analysis cache: %v", err)
 		}
 		ch <- an
