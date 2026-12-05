@@ -27,18 +27,24 @@ import (
 // as PNGs, for looking at the design:
 //
 //	SNAPSHOT_DIR=/tmp/shots READER_TEST_PDF=book.pdf go test ./internal/ui -run Snapshots
-func TestSnapshots(t *testing.T) {
+const snapW, snapH = 1100, 760
+
+// newSnapRig sets up an App with a fresh library and state in a temporary
+// directory, drawn into a headless window. shot(name, frames) runs frames
+// and saves the last one as SNAPSHOT_DIR/name.png.
+func newSnapRig(t *testing.T) (a *App, shot func(string, int), waitLibrary func(), router *input.Router, book string) {
+	t.Helper()
 	out := os.Getenv("SNAPSHOT_DIR")
-	book := os.Getenv("READER_TEST_PDF")
+	book = os.Getenv("READER_TEST_PDF")
 	if out == "" || book == "" {
 		t.Skip("SNAPSHOT_DIR and READER_TEST_PDF not set")
 	}
-	const W, H = 1100, 760
+	const W, H = snapW, snapH
 	win, err := headless.NewWindow(W, H)
 	if err != nil {
 		t.Skip("no headless GPU:", err)
 	}
-	defer win.Release()
+	t.Cleanup(win.Release)
 
 	dir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
@@ -48,15 +54,15 @@ func TestSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &App{noMotion: true, th: newTheme(), store: store, db: db, prefs: state.Prefs{SpeechRate: 1},
+	a = &App{noMotion: true, th: newTheme(), store: store, db: db, prefs: state.Prefs{SpeechRate: 1},
 		openCh: make(chan string, 1), msgCh: make(chan string, 4)}
 	a.lib = librarian.New(db, func() {})
 	a.libView = newLibraryView(a)
-	defer func() { a.closeBookWait(); a.lib.Close(); db.Close() }()
+	t.Cleanup(func() { a.closeBookWait(); a.lib.Close(); db.Close() })
 
-	var router input.Router
+	router = new(input.Router)
 	var ops op.Ops
-	shot := func(name string, frames int) {
+	shot = func(name string, frames int) {
 		t.Helper()
 		for i := 0; i < frames; i++ {
 			ops.Reset()
@@ -80,13 +86,20 @@ func TestSnapshots(t *testing.T) {
 		defer f.Close()
 		png.Encode(f, img)
 	}
-	waitLibrary := func() {
-		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	waitLibrary = func() {
+		for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 			if !a.lib.Status().Busy {
 				return
 			}
 		}
 	}
+	return a, shot, waitLibrary, router, book
+}
+
+func TestSnapshots(t *testing.T) {
+	a, shot, waitLibrary, router, book := newSnapRig(t)
+	const W, H = snapW, snapH
+	out := os.Getenv("SNAPSHOT_DIR")
 
 	// Read a bit (so there is progress), then go back to the library.
 	a.openAt(book, 41)
