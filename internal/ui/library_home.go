@@ -9,8 +9,6 @@ import (
 	"image/color"
 	"math"
 	"os"
-	"path/filepath"
-	"sort"
 	"strings"
 
 	"gioui.org/f32"
@@ -54,21 +52,13 @@ type homeUI struct {
 	all     []library.Book // every book, most recent first (for counts and the hero)
 	hero    *library.Book
 	reading int // number of books in progress
-	hlRows  []*hlRow
-	hlList  widget.List
+	hl      hlView
 
 	btnReading, btnHighlights, btnResume, btnAdd, mOpenPDF, mAddFolder widget.Clickable
 	btnEmptyOpen, btnEmptyFolder                                       widget.Clickable
 	themeClicks                                                        [4]widget.Clickable
 	addMenu                                                            bool
 	addScrim, addTag                                                   tag
-}
-
-type hlRow struct {
-	ann   library.Annotation
-	title string
-	page  string // as the book prints it
-	click widget.Clickable
 }
 
 // progress describes a book's reading state from the saved position.
@@ -108,36 +98,8 @@ func (v *libraryView) reloadHome() {
 		v.books = books
 	}
 	if v.view == viewHighlights {
-		v.hlRows = v.hlRows[:0]
-		counts, _ := a.db.AnnotatedBooks()
-		for path := range counts {
-			title := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-			if b, ok, _ := a.db.ByPath(path); ok {
-				title = librarian.CleanTitle(b.Title)
-			}
-			anns, _ := a.db.Annotations(path)
-			labels := loadLabels(path)
-			for _, an := range anns {
-				if an.Kind == library.AnnotHighlight {
-					v.hlRows = append(v.hlRows, &hlRow{ann: an, title: title, page: labels.Name(an.Page)})
-				}
-			}
-		}
-		sortNewestFirst(v.hlRows)
+		v.reloadHighlights()
 	}
-}
-
-// sortNewestFirst orders highlights by when they were made, as the view
-// says: recoloring or editing a note (which bumps Updated) must not move
-// an old highlight to the top.
-func sortNewestFirst(rows []*hlRow) {
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := rows[i].ann, rows[j].ann
-		if !a.Created.Equal(b.Created) {
-			return a.Created.After(b.Created)
-		}
-		return a.ID > b.ID
-	})
 }
 
 // updateHome handles the home screen's own controls.
@@ -179,12 +141,9 @@ func (v *libraryView) updateHome(gtx layout.Context) {
 			a.setTheme(t)
 		}
 	}
-	for _, r := range v.hlRows {
-		if r.click.Clicked(gtx) {
-			a.openAt(r.ann.Path, r.ann.Page)
-			if a.book != nil {
-				a.goToRange(r.ann.Page, r.ann.Start, r.ann.End)
-			}
+	if v.view == viewHighlights {
+		v.updateHighlights(gtx)
+		if a.book != nil {
 			return
 		}
 	}
@@ -1029,75 +988,5 @@ func (v *libraryView) layoutCard(gtx layout.Context, pal palette, b library.Book
 		event.Op(gtx.Ops, &c.menu)
 		area.Pop()
 		return dims
-	})
-}
-
-// layoutHighlights lists the highlights of every book, newest first.
-func (v *libraryView) layoutHighlights(gtx layout.Context, pal palette) layout.Dimensions {
-	a := v.a
-	v.hlList.Axis = layout.Vertical
-	n := len(v.hlRows)
-	count := n + 1
-	if n == 0 {
-		count = 2 // title, then the empty state
-	}
-	return material.List(a.th, &v.hlList).Layout(gtx, count, func(gtx layout.Context, i int) layout.Dimensions {
-		if i == 0 {
-			sub := countLine(n, "highlight across your books", "highlights across your books")
-			if n == 0 {
-				sub = "Passages you mark while reading, newest first"
-			}
-			return a.pageTitle(gtx, pal, "Highlights", sub)
-		}
-		if n == 0 {
-			return a.emptyState(gtx, pal, icHighlight, "No highlights yet",
-				"Select text while reading and pick a color. Every highlight and note you make shows up here, across all your books.")
-		}
-		r := v.hlRows[i-1]
-		return layout.Inset{Left: 24, Right: 24, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return r.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				pointer.CursorPointer.Add(gtx.Ops)
-				return surfaceCard(gtx, pal, 10, elevFlat, func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					d := layout.Inset{Top: 14, Bottom: 14, Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								l := material.Body1(a.th, r.ann.Text)
-								l.Font.Typeface = reflowSerif
-								l.Color = pal.barFg
-								l.MaxLines = 4
-								return l.Layout(gtx)
-							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								if strings.TrimSpace(r.ann.Note) == "" {
-									return layout.Dimensions{}
-								}
-								l := material.Body2(a.th, r.ann.Note)
-								l.Color = pal.accent
-								l.MaxLines = 4
-								return layout.Inset{Top: 6}.Layout(gtx, l.Layout)
-							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return layout.Inset{Top: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-									return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-										layout.Rigid(func(gtx layout.Context) layout.Dimensions { return colorDot(gtx, swatch(r.ann.Color), 8) }),
-										layout.Rigid(layout.Spacer{Width: 8}.Layout),
-										layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-											l := material.Caption(a.th, r.title+" · page "+r.page)
-											l.Color = pal.barMuted
-											l.MaxLines = 1
-											return l.Layout(gtx)
-										}),
-									)
-								})
-							}),
-						)
-					})
-					a.hoverFill(gtx, &r.click, image.Rectangle{Max: d.Size}, gtx.Dp(10), pal)
-					return d
-				})
-			})
-		})
 	})
 }
