@@ -651,9 +651,9 @@ func (a *App) handleKeys(gtx layout.Context) {
 		case e.Name == key.NameEscape:
 			if b := a.book; b != nil && b.comfort.defWord != "" {
 				a.closeDefinition()
-			} else if b != nil && (b.ann.popup != popupNone || b.viewer.hasSel) {
+			} else if b != nil && (b.ann.popup != popupNone || a.hasSelection()) {
 				b.ann.popup = popupNone
-				b.viewer.ClearSelection()
+				a.clearSelection()
 			} else if a.fullscreen {
 				a.toggleFullscreen()
 			}
@@ -781,7 +781,6 @@ func (a *App) handleClicks(gtx layout.Context) {
 		refocus = true
 	}
 	if b := a.book; b != nil {
-		v := b.viewer
 		if a.handleChromeClicks(gtx) {
 			refocus = true
 			if a.book == nil {
@@ -805,7 +804,7 @@ func (a *App) handleClicks(gtx layout.Context) {
 		a.handleReadingClicks(gtx)
 		if b.comfort.btnDefine.Clicked(gtx) {
 			if w := a.selectionWord(); w != "" {
-				a.define(w, v.SelectionBounds())
+				a.define(w, a.selectionBounds())
 			}
 			b.ann.popup = popupNone
 		}

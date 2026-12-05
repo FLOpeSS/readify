@@ -514,9 +514,9 @@ func (a *App) startReading() {
 	v := b.viewer
 	var from speech.Ref
 	var ok bool
-	if page, s, _, has := v.Selection(); has {
-		from, ok = c.src.firstFrom(page, s)
-		v.ClearSelection()
+	if rs := a.selectionRanges(); len(rs) > 0 {
+		from, ok = c.src.firstFrom(rs[0].Page, rs[0].Start)
+		a.clearSelection()
 	} else if c.paused {
 		from, ok = c.cur, true
 	} else if blk, has := a.reflowTopBlock(); b.reflow.on && has && len(blk.Spans) > 0 {

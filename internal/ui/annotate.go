@@ -157,6 +157,12 @@ func (a *App) copyText(gtx layout.Context, s string) {
 }
 
 func (a *App) selectionText() string {
+	if u := &a.book.reflow.sel; a.book.reflow.on {
+		if s, ok := u.sels[u.selBlock]; ok {
+			return s.SelectedText()
+		}
+		return ""
+	}
 	v := a.book.viewer
 	page, s, e, ok := v.Selection()
 	if !ok {
@@ -169,16 +175,19 @@ func (a *App) selectionText() string {
 }
 
 // highlightSelection stores the current selection as a highlight.
+// In Reflow a selection running onto the next page becomes one highlight
+// per page; the first is returned (for its note).
 func (a *App) highlightSelection(c library.Color) (int64, bool) {
-	page, s, e, ok := a.book.viewer.Selection()
-	if !ok {
-		return 0, false
+	var first int64
+	for _, r := range a.selectionRanges() {
+		if id, ok := a.addHighlight(r.Page, r.Start, r.End, c); ok && first == 0 {
+			first = id
+		}
 	}
-	id, ok := a.addHighlight(page, s, e, c)
-	if ok {
-		a.book.viewer.ClearSelection()
+	if first != 0 {
+		a.clearSelection()
 	}
-	return id, ok
+	return first, first != 0
 }
 
 func (a *App) toggleBookmark() {
@@ -299,7 +308,7 @@ func (a *App) handleAnnotClicks(gtx layout.Context) {
 		if r.click.Clicked(gtx) {
 			if an, ok := u.byID[r.id]; ok {
 				a.goToRange(an.Page, an.Start, an.End)
-				if an.Kind == library.AnnotHighlight && !b.reflow.on { // no popups in reflow
+				if an.Kind == library.AnnotHighlight {
 					u.popup, u.popupID = popupMark, an.ID
 				}
 			}
@@ -378,12 +387,12 @@ func (a *App) layoutAnnotOverlays(gtx layout.Context, pal palette) {
 	var anchor image.Rectangle
 	switch u.popup {
 	case popupSelection:
-		anchor = b.viewer.SelectionBounds()
-		if _, _, _, ok := b.viewer.Selection(); !ok {
+		anchor = a.selectionBounds()
+		if !a.hasSelection() {
 			u.popup = popupNone
 		}
 	case popupMark:
-		anchor = b.viewer.MarkBounds(u.popupID)
+		anchor = a.markBounds(u.popupID)
 		if _, ok := u.byID[u.popupID]; !ok {
 			u.popup = popupNone
 		}

@@ -169,7 +169,7 @@ func (a *App) highlightKey(gtx layout.Context, e key.Event) bool {
 		u.popup = popupNone
 		return true
 	}
-	if _, _, _, ok := b.viewer.Selection(); !ok || b.reflow.on {
+	if !a.hasSelection() {
 		return false
 	}
 	c := a.lastColor()

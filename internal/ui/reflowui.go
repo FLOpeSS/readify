@@ -3,12 +3,14 @@ package ui
 import (
 	"context"
 	"fmt"
+	"image"
 	"image/color"
 	"sync/atomic"
 
 	"gioui.org/font"
 	"gioui.org/io/key"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
@@ -38,6 +40,7 @@ type reflowUI struct {
 	top      int              // first block visible below the top bar (last frame); -1 = unknown
 	heights  map[int]int      // px height of the blocks laid out last frame
 	chapter  bool             // the pending target is a chapter: show its heading
+	sel      reflowSel        // selection, highlights and read-aloud marks
 }
 
 const (
@@ -70,7 +73,7 @@ func (a *App) toggleReflow() {
 		a.saveNote()
 	}
 	b.ann.popup = popupNone
-	v.ClearSelection()
+	a.clearSelection()
 	if u.on {
 		u.on = false
 		if blk, ok := a.reflowTopBlock(); ok && len(blk.Spans) > 0 {
@@ -220,6 +223,7 @@ func (a *App) pollReflow() {
 	select {
 	case blocks := <-u.buildCh:
 		u.blocks, u.building = blocks, false
+		u.sel.reset()
 		b := a.book
 		// The same analysis gives a table of contents to PDFs without one.
 		if len(b.doc.Outline()) == 0 {
@@ -302,11 +306,13 @@ func (a *App) layoutReflow(gtx layout.Context, pal palette) layout.Dimensions {
 		u.heights = map[int]int{}
 	}
 	clear(u.heights)
+	a.reflowPointerStart(gtx)
 	lst.Layout(gtx, len(u.blocks), func(gtx layout.Context, i int) layout.Dimensions {
-		d := a.reflowBlock(gtx, i, side, face, ink)
+		d := a.reflowBlock(gtx, i, side, face, ink, pal)
 		u.heights[i] = d.Size.Y
 		return d
 	})
+	a.reflowPointerEnd(gtx, size)
 	u.top = firstBelow(u.list.Position, u.heights, pad)
 
 	// Keep the page view's position in step, so saving, switching back and
@@ -332,41 +338,52 @@ func (a *App) reflowTopPad(gtx layout.Context) int {
 	return pad
 }
 
-// reflowBlock lays out block i of the reflowed text.
-func (a *App) reflowBlock(gtx layout.Context, i, side int, face font.Typeface, ink color.NRGBA) layout.Dimensions {
+// reflowBlock lays out block i of the reflowed text: selectable, with its
+// highlights and the sentence read aloud drawn behind it.
+func (a *App) reflowBlock(gtx layout.Context, i, side int, face font.Typeface, ink color.NRGBA, pal palette) layout.Dimensions {
 	u := &a.book.reflow
 	p := a.prefs
-	{
-		blk := u.blocks[i]
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		in := layout.Inset{Left: unit.Dp(float32(side) / gtx.Metric.PxPerDp), Right: unit.Dp(float32(side) / gtx.Metric.PxPerDp)}
-		if i == 0 {
-			in.Top = unit.Dp(topBarH + p.ReflowSize*2)
-		}
-		if i == len(u.blocks)-1 {
-			in.Bottom = unit.Dp(bottomBarH + 24)
-		}
-		return in.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			sz := unit.Sp(p.ReflowSize)
-			var l material.LabelStyle
-			bottom := unit.Dp(p.ReflowSize * 0.9)
-			if blk.Kind == reflow.Heading {
-				l = material.Label(a.th, sz*1.45, blk.Text)
-				l.Font.Weight = font.SemiBold
-				return layout.Inset{Top: unit.Dp(p.ReflowSize * 1.6), Bottom: bottom}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					l.Font.Typeface = face
-					l.Color = ink
-					l.LineHeightScale = 1.25
-					return l.Layout(gtx)
-				})
-			}
-			l = material.Label(a.th, sz, blk.Text)
-			l.Font.Typeface = face
-			l.Color = ink
-			l.LineHeightScale = float32(p.ReflowLine)
-			return layout.Inset{Bottom: bottom}.Layout(gtx, l.Layout)
-		})
+	blk := u.blocks[i]
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	in := layout.Inset{Left: unit.Dp(float32(side) / gtx.Metric.PxPerDp), Right: unit.Dp(float32(side) / gtx.Metric.PxPerDp)}
+	if i == 0 {
+		in.Top = unit.Dp(topBarH + p.ReflowSize*2)
 	}
+	if i == len(u.blocks)-1 {
+		in.Bottom = unit.Dp(bottomBarH + 24)
+	}
+	sz := unit.Sp(p.ReflowSize)
+	l := material.Label(a.th, sz, blk.Text)
+	l.Font.Typeface = face
+	l.Color = ink
+	l.LineHeightScale = float32(p.ReflowLine)
+	l.SelectionColor = pal.accent
+	l.SelectionColor.A = 70
+	sel := a.reflowSelectable(i)
+	l.State = sel
+	text := func(gtx layout.Context) layout.Dimensions {
+		m := op.Record(gtx.Ops)
+		d := l.Layout(gtx)
+		call := m.Stop()
+		a.drawReflowMarks(gtx, i, sel, pal.accent)
+		call.Add(gtx.Ops)
+		return d
+	}
+	bottom := unit.Dp(p.ReflowSize * 0.9)
+	textIn := layout.Inset{Bottom: bottom}
+	if blk.Kind == reflow.Heading {
+		l.TextSize = sz * 1.45
+		l.Font.Weight = font.SemiBold
+		l.LineHeightScale = 1.25
+		textIn.Top = unit.Dp(p.ReflowSize * 1.6)
+	}
+	if u.sel.origin == nil {
+		u.sel.origin = map[int]image.Point{}
+	}
+	u.sel.origin[i] = image.Pt(gtx.Dp(in.Left), gtx.Dp(in.Top)+gtx.Dp(textIn.Top))
+	return in.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return textIn.Layout(gtx, text)
+	})
 }
 
 // reflowKey handles keys that behave differently in reflow mode. It

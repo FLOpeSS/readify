@@ -184,7 +184,9 @@ func (a *App) layoutReader(gtx layout.Context, pal palette) layout.Dimensions {
 			if b.reflow.on {
 				dims := a.layoutReflow(gtx, pal)
 				a.layoutOCRBanner(gtx, pal)
+				a.layoutAnnotOverlays(gtx, pal)
 				a.layoutReadingBar(gtx, pal)
+				a.layoutDefinition(gtx, pal)
 				return dims
 			}
 			dims := b.viewer.Layout(gtx, pal.bg, a.theme().Paper(), pal.accent)
