@@ -47,6 +47,8 @@ type Viewer struct {
 	tops     []float64
 	heights  []float64
 	widths   []float64
+	pagePx   []float64 // px per pt of each page (below pxPerPt for pages shrunk to fit)
+	sortBuf  []float64 // reused when finding the typical page width
 	total    float64
 	contentW float64
 	gap      float64
@@ -184,33 +186,67 @@ func (v *Viewer) computeLayout(gtx layout.Context, st render.Style) {
 		v.tops = make([]float64, n)
 		v.heights = make([]float64, n)
 		v.widths = make([]float64, n)
+		v.pagePx = make([]float64, n)
 	}
-	v.tops, v.heights, v.widths = v.tops[:n], v.heights[:n], v.widths[:n]
+	v.tops, v.heights, v.widths, v.pagePx = v.tops[:n], v.heights[:n], v.widths[:n], v.pagePx[:n]
 	v.gap = float64(gtx.Dp(16))
 	pxPerPtAt1 := float64(gtx.Metric.PxPerDp) * 96 / 72
 
-	maxW := 0.0
-	for i := 0; i < n; i++ {
-		maxW = math.Max(maxW, v.effSize(i, st).W)
-	}
+	// Fit width fits the book's typical page, not its widest: one scanned
+	// spread or fold-out at the back would otherwise shrink every page.
+	// Pages wider than the window are shrunk to fit on their own.
+	fitMax := math.Inf(1)
 	if v.FitWidth {
 		avail := float64(v.viewSize.X) - 2*v.gap
-		v.Zoom = clampF(avail/(maxW*pxPerPtAt1), minZoom, maxZoom)
+		v.Zoom = clampF(avail/(v.typicalWidth(st)*pxPerPtAt1), minZoom, maxZoom)
+		if avail > 0 {
+			fitMax = avail
+		}
 	}
 	v.pxPerPt = v.Zoom * pxPerPtAt1
 
 	y := v.gap + float64(v.PadTop)
+	widest := 0.0
 	for i := 0; i < n; i++ {
 		s := v.effSize(i, st)
+		px := v.pxPerPt
+		if s.W*px > fitMax {
+			px = fitMax / s.W
+		}
+		v.pagePx[i] = px
 		v.tops[i] = y
 		// At least 1px so tiny pages never cause divisions by zero.
-		v.widths[i] = math.Max(1, math.Round(s.W*v.pxPerPt))
-		v.heights[i] = math.Max(1, math.Round(s.H*v.pxPerPt))
+		v.widths[i] = math.Max(1, math.Round(s.W*px))
+		v.heights[i] = math.Max(1, math.Round(s.H*px))
+		widest = math.Max(widest, v.widths[i])
 		y += v.heights[i] + v.gap
 	}
 	v.total = y + float64(v.PadBottom)
-	v.contentW = maxW*v.pxPerPt + 2*v.gap
+	v.contentW = widest + 2*v.gap
 	v.clampX()
+}
+
+// typicalWidth is the median page width in points: what most pages of
+// the book measure, ignoring a few oversized ones.
+func (v *Viewer) typicalWidth(st render.Style) float64 {
+	n := v.doc.PageCount()
+	if n == 0 {
+		return 1
+	}
+	v.sortBuf = v.sortBuf[:0]
+	for i := 0; i < n; i++ {
+		v.sortBuf = append(v.sortBuf, v.effSize(i, st).W)
+	}
+	sort.Float64s(v.sortBuf)
+	return math.Max(1, v.sortBuf[n/2])
+}
+
+// pageDPI is the resolution page i is drawn at.
+func (v *Viewer) pageDPI(i int) int {
+	if i < len(v.pagePx) && v.pagePx[i] > 0 {
+		return int(math.Round(v.pagePx[i] * 72))
+	}
+	return int(math.Round(v.pxPerPt * 72))
 }
 
 func (v *Viewer) scrollY() float64 {
@@ -404,18 +440,16 @@ func (v *Viewer) Layout(gtx layout.Context, bg, paper, accent color.NRGBA) layou
 	if v.contentW < float64(v.viewSize.X) {
 		offX = (float64(v.viewSize.X) - v.contentW) / 2
 	}
-	dpi := int(math.Round(v.pxPerPt * 72))
-
 	first := v.pageAt(sy)
 	last := v.pageAt(sy + float64(v.viewSize.Y))
 	want := make([]render.Key, 0, last-first+4)
 	for i := first; i <= last; i++ {
-		want = append(want, render.Key{Page: i, DPI: dpi})
+		want = append(want, render.Key{Page: i, DPI: v.pageDPI(i)})
 	}
 	// Prefetch: two pages ahead, one behind.
 	for _, i := range []int{last + 1, last + 2, first - 1} {
 		if i >= 0 && i < len(v.tops) {
-			want = append(want, render.Key{Page: i, DPI: dpi})
+			want = append(want, render.Key{Page: i, DPI: v.pageDPI(i)})
 		}
 	}
 	v.r.Want(want)
@@ -425,7 +459,7 @@ func (v *Viewer) Layout(gtx layout.Context, bg, paper, accent color.NRGBA) layou
 	for i := first; i <= last; i++ {
 		x := offX + v.gap + (inner-v.widths[i])/2
 		y := v.tops[i] - sy
-		v.drawPage(gtx, i, dpi, image.Pt(int(math.Round(x)), int(math.Round(y))), paper, accent, st)
+		v.drawPage(gtx, i, v.pageDPI(i), image.Pt(int(math.Round(x)), int(math.Round(y))), paper, accent, st)
 	}
 
 	// Hand cursor over links.
