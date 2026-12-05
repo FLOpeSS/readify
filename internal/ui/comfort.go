@@ -96,7 +96,9 @@ var (
 func loadDicts() []dict.Dictionary {
 	dictOnce.Do(func() {
 		offline, _ := dict.LoadStarDicts(dict.StarDictDirs())
-		dicts = append(offline, &dict.Wiktionary{})
+		// Portuguese books get definitions in Portuguese; the English
+		// Wiktionary serves the rest, and Portuguese words it alone has.
+		dicts = append(offline, &dict.Wikcionario{}, &dict.Wiktionary{})
 	})
 	return dicts
 }

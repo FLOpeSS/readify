@@ -68,7 +68,7 @@ make uninstall    # removes the program; your library and notes stay
 **Reading comfort**
 
 - Read aloud (L or “Listen”): sentence by sentence with the current sentence highlighted and kept in view; pause, previous/next sentence, speed. Running headers and page numbers are skipped. Uses [Piper](https://github.com/rhasspy/piper) voices when installed (put `*.onnx` voices in `~/.local/share/piper-voices`), otherwise espeak-ng
-- Define a word: select it (double-click) and choose Define. Looks in offline StarDict dictionaries first (`~/.local/share/stardict/dic`), then Wiktionary online (only the word is sent); prefers entries in the book's language. With an offline dictionary installed, the popup shows the word's first meaning at once; nothing is sent online until you press Define
+- Define a word: select it (double-click) and choose Define. Looks in offline StarDict dictionaries first (`~/.local/share/stardict/dic`), then Wiktionary online (only the word is sent); prefers entries in the book's language. Books in Portuguese are looked up in the Portuguese Wiktionary (Wikcionário), so meanings come in Portuguese, and an inflected form (“abanou”) also shows its base word's meanings (“abanar”); other books use the English Wiktionary. With an offline dictionary installed, the popup shows the word's first meaning at once; nothing is sent online until you press Define
   - Offline dictionaries: any StarDict set (`.ifo`, `.idx`, `.dict` or `.dict.dz`) copied into that folder. For Portuguese, the Wiktionary-based monolingual dictionary from [ebook-reader-dict](https://github.com/BoboTiG/ebook-reader-dict); [Wiktionary-Dictionaries](https://github.com/Vuizur/Wiktionary-Dictionaries) has StarDict files for many languages; [FreeDict](https://freedict.org/downloads/) has bilingual ones (Latin–English, Portuguese–English and more)
 - Reading ruler (R): dims everything but the current line; follows the mouse, J/K move it line by line
 - Links: hover an internal link to preview where it leads; click to follow, Alt+← / Backspace to come back; web links open in the browser
@@ -131,7 +131,7 @@ make uninstall    # removes the program; your library and notes stay
 | `internal/covers` | Cover thumbnail cache (`~/.cache/pdfreader/covers`) |
 | `internal/speech` | Read-aloud: synthesizer engines (Piper, espeak-ng), narrator with prefetch |
 | `internal/textproc` | Sentence splitting and language detection |
-| `internal/dict` | Word lookup: StarDict reader and Wiktionary client |
+| `internal/dict` | Word lookup: StarDict reader, Wiktionary and Wikcionário clients |
 | `internal/reflow` | Page layout analysis: paragraphs and headings for reflow mode |
 | `internal/linebreak` | Sets Reflow paragraphs into lines: justified (total fit) or ragged, with hyphens |
 | `internal/hyphen` | Liang hyphenation with TeX's hyph-utf8 patterns |
