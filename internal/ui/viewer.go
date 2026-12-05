@@ -444,17 +444,7 @@ func (v *Viewer) Layout(gtx layout.Context, bg, paper, accent color.NRGBA) layou
 	}
 	first := v.pageAt(sy)
 	last := v.pageAt(sy + float64(v.viewSize.Y))
-	want := make([]render.Key, 0, last-first+4)
-	for i := first; i <= last; i++ {
-		want = append(want, render.Key{Page: i, DPI: v.pageDPI(i)})
-	}
-	// Prefetch: two pages ahead, one behind.
-	for _, i := range []int{last + 1, last + 2, first - 1} {
-		if i >= 0 && i < len(v.tops) {
-			want = append(want, render.Key{Page: i, DPI: v.pageDPI(i)})
-		}
-	}
-	v.r.Want(want)
+	v.r.Want(v.wantKeys(first, last, v.r.Cached))
 	v.prefetchLayouts(first, last)
 
 	inner := v.contentW - 2*v.gap
@@ -479,6 +469,33 @@ func (v *Viewer) Layout(gtx layout.Context, bg, paper, accent color.NRGBA) layou
 	area.Pop()
 	return layout.Dimensions{Size: v.viewSize}
 }
+
+// wantKeys lists the renders pages first..last need, most urgent first.
+// A visible page with no image yet gets a quick low-resolution pass
+// before any sharp render, so it never shows as blank paper for long;
+// the sharp image replaces the scaled-up preview when it lands.
+func (v *Viewer) wantKeys(first, last int, cached func(int) bool) []render.Key {
+	want := make([]render.Key, 0, 2*(last-first+1)+3)
+	for i := first; i <= last; i++ {
+		if !cached(i) {
+			want = append(want, render.Key{Page: i, DPI: previewDPI(v.pageDPI(i))})
+		}
+	}
+	for i := first; i <= last; i++ {
+		want = append(want, render.Key{Page: i, DPI: v.pageDPI(i)})
+	}
+	// Prefetch: two pages ahead, one behind.
+	for _, i := range []int{last + 1, last + 2, first - 1} {
+		if i >= 0 && i < len(v.tops) {
+			want = append(want, render.Key{Page: i, DPI: v.pageDPI(i)})
+		}
+	}
+	return want
+}
+
+// previewDPI is the resolution of the quick first pass: a quarter of the
+// sharp one (a sixteenth of the pixels), enough to show the page's shape.
+func previewDPI(dpi int) int { return max(18, dpi/4) }
 
 func (v *Viewer) drawPage(gtx layout.Context, i, dpi int, at image.Point, paper, accent color.NRGBA, st render.Style) {
 	w, h := int(v.widths[i]), int(v.heights[i])
