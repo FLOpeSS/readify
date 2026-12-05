@@ -110,6 +110,8 @@ type App struct {
 	choosing bool
 	errMsg   string
 	errUntil time.Time
+	undo     func() // what the toast's Undo button (and Ctrl+Z) does
+	btnUndo  widget.Clickable
 
 	fullscreen bool
 	dirtyAt    time.Time // zero = nothing to save
@@ -189,7 +191,22 @@ func (a *App) theme() imgproc.Theme { return imgproc.Theme(a.prefs.Theme) }
 func (a *App) flash(msg string) {
 	a.errMsg = msg
 	a.errUntil = time.Now().Add(6 * time.Second)
+	a.undo = nil
 	a.invalidate()
+}
+
+// flashUndo shows msg with an Undo button; Ctrl+Z works while it shows.
+func (a *App) flashUndo(msg string, undo func()) {
+	a.flash(msg)
+	a.undo = undo
+}
+
+func (a *App) runUndo() {
+	f := a.undo
+	a.undo, a.errMsg = nil, ""
+	if f != nil {
+		f()
+	}
 }
 
 // ---------------------------------------------------------------- books
@@ -573,6 +590,11 @@ func (a *App) handleKeys(gtx layout.Context) {
 			key.Filter{Name: key.NameRightArrow, Required: key.ModAlt},
 			key.Filter{Name: key.NameDeleteBackward},
 			key.Filter{Name: "C", Required: ctrlMod},
+			// highlighting: see highlightKey
+			key.Filter{Name: "H"}, key.Filter{Name: "N"},
+			key.Filter{Name: "1"}, key.Filter{Name: "2"}, key.Filter{Name: "3"}, key.Filter{Name: "4"}, key.Filter{Name: "5"},
+			key.Filter{Name: key.NameDeleteForward},
+			key.Filter{Name: "Z", Required: ctrlMod},
 		)
 	}
 	for {
@@ -592,7 +614,7 @@ func (a *App) handleKeys(gtx layout.Context) {
 		// Ctrl+W and Ctrl+O save it as they close the book.
 		if b := a.book; b != nil && b.ann.noteFor != 0 {
 			if e.Name == key.NameEscape {
-				b.ann.noteFor = 0
+				a.dismissNote()
 				gtx.Execute(key.FocusCmd{})
 				continue
 			}
@@ -601,16 +623,16 @@ func (a *App) handleKeys(gtx layout.Context) {
 				continue
 			}
 		}
-		// While a text field has focus, Ctrl+C/Ctrl+B belong to it too.
-		if ctrl && (e.Name == "C" || e.Name == "B") && a.editorFocused(gtx) {
+		// While a text field has focus, Ctrl+C/Ctrl+B/Ctrl+Z belong to it too.
+		if ctrl && (e.Name == "C" || e.Name == "B" || e.Name == "Z") && a.editorFocused(gtx) {
 			continue
 		}
 		if !ctrl && (gtx.Focused(&a.pageEd) || (a.book != nil && gtx.Focused(&a.book.searchEd)) || gtx.Focused(&a.libView.searchEd) || gtx.Focused(&a.libView.newCollEd) || (a.book != nil && gtx.Focused(&a.book.ann.noteEd))) {
 			// Typing in the page box: keys belong to the editor, not the book.
 			if e.Name == key.NameEscape {
 				gtx.Execute(key.FocusCmd{})
-				if a.book != nil {
-					a.book.ann.noteFor = 0 // Esc in the note editor cancels it
+				if a.book != nil && a.book.ann.noteFor != 0 {
+					a.dismissNote() // Esc in the note editor saves a changed note
 				}
 			}
 			continue
@@ -645,6 +667,9 @@ func (a *App) handleKeys(gtx layout.Context) {
 		alt := e.Modifiers.Contain(key.ModAlt)
 		if e.Name == "V" {
 			a.toggleReflow()
+			continue
+		}
+		if a.highlightKey(gtx, e) {
 			continue
 		}
 		if b.reflow.on && a.reflowKey(e, gtx) {
@@ -959,8 +984,12 @@ func (a *App) layoutFlash(gtx layout.Context, pal palette) {
 	if a.errMsg == "" {
 		return
 	}
+	if a.undo != nil && a.btnUndo.Clicked(gtx) {
+		a.runUndo()
+		return
+	}
 	if gtx.Now.After(a.errUntil) {
-		a.errMsg = ""
+		a.errMsg, a.undo = "", nil
 		return
 	}
 	gtx.Execute(op.InvalidateCmd{At: a.errUntil})
@@ -968,9 +997,27 @@ func (a *App) layoutFlash(gtx layout.Context, pal palette) {
 		return layout.UniformInset(20).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			m := op.Record(gtx.Ops)
 			dims := layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				l := material.Body2(a.th, a.errMsg)
-				l.Color = rgb(0xffffff)
-				return l.Layout(gtx)
+				msg := func(gtx layout.Context) layout.Dimensions {
+					l := material.Body2(a.th, a.errMsg)
+					l.Color = rgb(0xffffff)
+					return l.Layout(gtx)
+				}
+				if a.undo == nil {
+					return msg(gtx)
+				}
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(msg),
+					layout.Rigid(layout.Spacer{Width: 16}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return a.btnUndo.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							pointer.CursorPointer.Add(gtx.Ops)
+							l := material.Body2(a.th, "Undo")
+							l.Color = rgb(0xffd666)
+							l.Font.Weight = font.Bold
+							return l.Layout(gtx)
+						})
+					}),
+				)
 			})
 			call := m.Stop()
 			paint.FillShape(gtx.Ops, color.NRGBA{40, 40, 40, 235}, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))

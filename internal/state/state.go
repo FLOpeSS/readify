@@ -40,6 +40,8 @@ type Prefs struct {
 	ReflowLine  float64 `json:"reflowLine,omitempty"`  // line height multiplier
 	ReflowWidth float64 `json:"reflowWidth,omitempty"` // column width in dp
 	ReflowSans  bool    `json:"reflowSans,omitempty"`
+	// HighlightColor is the last highlight color picked (H uses it).
+	HighlightColor int `json:"highlightColor,omitempty"`
 }
 
 // RecentEntry is a book state paired with its on-disk path.

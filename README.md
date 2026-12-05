@@ -92,7 +92,10 @@ make uninstall    # removes the program; your library and notes stay
 | Ctrl+F | Search in this book |
 | Ctrl+C | Copy selected text |
 | Ctrl+B | Bookmark this page |
-| Ctrl+Enter | Save the note being written (Esc discards it) |
+| H / 1–5 | Highlight the selection in the last color / in a color (on a highlight: recolor it) |
+| N | Highlight the selection and add a note (on a highlight: edit its note) |
+| Del | Delete the highlight whose popup is open (Ctrl+Z, or Undo on the notice, puts it back) |
+| Ctrl+Enter / Esc | Save the note being written (Cancel discards it) |
 | Esc | Close popup / clear selection |
 | ? | Keyboard shortcuts |
 | Ctrl+K | Search the library (on the home screen) |

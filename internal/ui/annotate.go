@@ -170,38 +170,15 @@ func (a *App) selectionText() string {
 
 // highlightSelection stores the current selection as a highlight.
 func (a *App) highlightSelection(c library.Color) (int64, bool) {
-	b := a.book
-	v := b.viewer
-	page, s, e, ok := v.Selection()
+	page, s, e, ok := a.book.viewer.Selection()
 	if !ok {
 		return 0, false
 	}
-	l := v.TextLayout(page)
-	if l == nil {
-		return 0, false
+	id, ok := a.addHighlight(page, s, e, c)
+	if ok {
+		a.book.viewer.ClearSelection()
 	}
-	an := library.Annotation{
-		Path: b.doc.Path, Kind: library.AnnotHighlight, Page: page,
-		Start: s, End: e, Text: l.Text(s, e), Color: c,
-	}
-	for _, r := range l.Rects(s, e) {
-		// Text can bleed past the page edge; storage requires 0..1.
-		c := library.Rect{X0: clampF(r.X0, 0, 1), Y0: clampF(r.Y0, 0, 1), X1: clampF(r.X1, 0, 1), Y1: clampF(r.Y1, 0, 1)}
-		if c.X1 > c.X0 && c.Y1 > c.Y0 {
-			an.Rects = append(an.Rects, c)
-		}
-	}
-	if len(an.Rects) == 0 {
-		return 0, false
-	}
-	id, err := a.db.AddAnnotation(an)
-	if err != nil {
-		a.flash("Could not save highlight: " + err.Error())
-		return 0, false
-	}
-	v.ClearSelection()
-	a.loadAnnots()
-	return id, true
+	return id, ok
 }
 
 func (a *App) toggleBookmark() {
@@ -269,16 +246,14 @@ func (a *App) handleAnnotClicks(gtx layout.Context) {
 		case popupSelection:
 			a.highlightSelection(c)
 		case popupMark:
-			an := u.byID[u.popupID]
-			_ = a.db.UpdateAnnotation(an.ID, an.Note, c)
-			a.loadAnnots()
+			a.recolor(u.byID[u.popupID], c)
 		}
 		u.popup = popupNone
 	}
 	if u.btnNote.Clicked(gtx) {
 		switch u.popup {
 		case popupSelection:
-			if id, ok := a.highlightSelection(library.ColorYellow); ok {
+			if id, ok := a.highlightSelection(a.lastColor()); ok {
 				a.openNote(gtx, id)
 			}
 		case popupMark:
@@ -294,11 +269,7 @@ func (a *App) handleAnnotClicks(gtx layout.Context) {
 		u.popup = popupNone
 	}
 	if u.btnDel.Clicked(gtx) && u.popup == popupMark {
-		if err := a.db.DeleteAnnotation(u.popupID); err != nil {
-			a.flash(err.Error())
-		}
-		u.popup = popupNone
-		a.loadAnnots()
+		a.deleteHighlight(u.popupID)
 	}
 	if u.btnSave.Clicked(gtx) {
 		a.saveNote()
@@ -306,7 +277,7 @@ func (a *App) handleAnnotClicks(gtx layout.Context) {
 	if u.btnCancel.Clicked(gtx) {
 		u.noteFor = 0
 	}
-	// Ctrl+Enter saves, Escape cancels while editing a note.
+	// Ctrl+Enter and Escape save while editing a note; Cancel discards.
 	for u.noteFor != 0 {
 		ev, ok := gtx.Event(
 			key.Filter{Focus: &u.noteEd, Name: key.NameReturn, Required: ctrlMod},
@@ -318,7 +289,7 @@ func (a *App) handleAnnotClicks(gtx layout.Context) {
 		}
 		if e, ok := ev.(key.Event); ok && e.State == key.Press {
 			if e.Name == key.NameEscape {
-				u.noteFor = 0
+				a.dismissNote()
 			} else {
 				a.saveNote()
 			}
@@ -557,7 +528,7 @@ func (a *App) layoutNoteEditor(gtx layout.Context, pal palette) {
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							l := material.Caption(a.th, "Ctrl+Enter to save · Esc to cancel")
+							l := material.Caption(a.th, "Ctrl+Enter or Esc saves")
 							l.Color = pal.barMuted
 							return l.Layout(gtx)
 						}),
