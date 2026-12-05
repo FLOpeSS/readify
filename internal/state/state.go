@@ -13,7 +13,8 @@ import (
 
 // BookState records a reading position for a single book.
 type BookState struct {
-	Page       int       `json:"page"`
+	Page       int       `json:"page"`            // page at the top edge of the view (the scroll anchor, with Offset)
+	Shown      int       `json:"shown,omitempty"` // page the reader showed as current, 1-based (0 = not recorded)
 	Offset     float64   `json:"offset"`
 	Zoom       float64   `json:"zoom"`
 	Crop       bool      `json:"crop"`
@@ -223,4 +224,14 @@ func (s *Store) Save() error {
 		return err
 	}
 	return os.Rename(tmpName, s.path)
+}
+
+// CurrentPage is the 0-based page the reader showed as current: what the
+// library reports as the place in the book. The scroll anchor (Page) is
+// often the end of the page before, when a page starts just below the top.
+func (b BookState) CurrentPage() int {
+	if b.Shown > 0 {
+		return b.Shown - 1
+	}
+	return b.Page
 }

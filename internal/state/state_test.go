@@ -22,6 +22,7 @@ func TestRoundTrip(t *testing.T) {
 	opened := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
 	b := BookState{
 		Page:       3,
+		Shown:      5,
 		Offset:     0.5,
 		Zoom:       1.5,
 		Crop:       true,
@@ -43,7 +44,7 @@ func TestRoundTrip(t *testing.T) {
 	if !ok {
 		t.Fatalf("Book(%q) not found after reload", pdf)
 	}
-	if got.Page != b.Page || got.Offset != b.Offset || got.Zoom != b.Zoom ||
+	if got.Page != b.Page || got.Shown != b.Shown || got.Offset != b.Offset || got.Zoom != b.Zoom ||
 		got.Crop != b.Crop || got.PageCount != b.PageCount || got.Title != b.Title ||
 		!got.LastOpened.Equal(b.LastOpened) {
 		t.Errorf("Book round-trip mismatch: got %+v, want %+v", got, b)
@@ -202,5 +203,22 @@ func TestSaveCapsAt500(t *testing.T) {
 	}
 	if got := len(s2.Recent(1000)); got != 500 {
 		t.Errorf("after cap, Recent(1000) len = %d, want 500", got)
+	}
+}
+
+// TestCurrentPage: the library reports the page the reader showed, not the
+// scroll anchor, which is often the tail of the page before.
+func TestCurrentPage(t *testing.T) {
+	for _, c := range []struct {
+		b    BookState
+		want int
+	}{
+		{BookState{Page: 40, Offset: 0.99, Shown: 42}, 41}, // anchor in the gap above page 42
+		{BookState{Page: 40}, 40},                          // saved before Shown existed
+		{BookState{Page: 0, Shown: 1}, 0},
+	} {
+		if got := c.b.CurrentPage(); got != c.want {
+			t.Errorf("%+v: CurrentPage() = %d, want %d", c.b, got, c.want)
+		}
 	}
 }

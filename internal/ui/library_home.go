@@ -76,8 +76,9 @@ func (a *App) progress(b library.Book) (frac float64, st state.BookState, starte
 	if !ok || st.PageCount <= 0 {
 		return 0, st, false, false
 	}
-	frac = float64(st.Page+1) / float64(st.PageCount)
-	return frac, st, true, st.Page+1 >= st.PageCount
+	cur := st.CurrentPage()
+	frac = float64(cur+1) / float64(st.PageCount)
+	return frac, st, true, cur+1 >= st.PageCount
 }
 
 // reloadHome refreshes the home data (called from reload).
@@ -785,8 +786,9 @@ func (v *libraryView) layoutHero(gtx layout.Context, pal palette) layout.Dimensi
 	frac, st, _, _ := a.progress(b)
 	var tr pace.Tracker
 	tr.Restore(pace.State{SecondsPerPage: st.PaceSPP, Samples: st.PaceN})
-	left := pace.Format(tr.Remaining(float64(st.PageCount - st.Page - 1)))
-	meta := fmt.Sprintf("%d%%  ·  Page %d of %d  ·  about %s left", int(frac*100+0.5), st.Page+1, st.PageCount, left)
+	cur := st.CurrentPage()
+	left := pace.Format(tr.Remaining(float64(st.PageCount - cur - 1)))
+	meta := fmt.Sprintf("%d%%  ·  Page %d of %d  ·  about %s left", int(frac*100+0.5), cur+1, st.PageCount, left)
 	from, to := v.bandColors(b)
 	title, author := bookNames(b)
 	white := color.NRGBA{255, 255, 255, 255}

@@ -376,6 +376,7 @@ func (a *App) saveNow() {
 		}
 		a.store.SetBook(b.doc.Path, state.BookState{
 			Page:       page,
+			Shown:      b.viewer.CurrentPage() + 1,
 			Offset:     clampF(frac, -1, 1),
 			Zoom:       zoom,
 			Crop:       b.r.Style().Crop,
