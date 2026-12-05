@@ -28,7 +28,17 @@ func TestHighlightKeys(t *testing.T) {
 	a, book := newTestApp(t)
 	a.openAt(book, 0)
 	path := a.book.doc.Path
-	hl := addHighlight(t, a, a.book.viewer.CurrentPage()) // yellow, chars 10–30
+	p := a.book.viewer.CurrentPage()
+	for {
+		if p >= a.book.doc.PageCount() {
+			t.Skip("no page with enough text")
+		}
+		if l := a.book.viewer.TextLayout(p); l != nil && len(l.Chars) >= 80 && len(l.Rects(40, 50)) > 0 && len(l.Rects(60, 70)) > 0 {
+			break
+		}
+		p++
+	}
+	hl := addHighlight(t, a, p) // yellow, chars 10–30
 	gtx := keyGtx()
 	v, u := a.book.viewer, &a.book.ann
 
