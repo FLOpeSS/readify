@@ -47,7 +47,7 @@ func contrast(a, b color.NRGBA) float64 {
 // WCAG AA (4.5:1) or better in every theme, and the mark is plain to see
 // on the paper.
 func TestMarkContrast(t *testing.T) {
-	for _, th := range []imgproc.Theme{imgproc.ThemeLight, imgproc.ThemeSepia, imgproc.ThemeDark} {
+	for _, th := range allThemes {
 		paper, ink := th.Paper(), th.Ink()
 		if th == imgproc.ThemeLight {
 			ink = color.NRGBA{14, 14, 14, 255} // body text is rarely pure black
@@ -84,6 +84,7 @@ func TestMarkFillContrast(t *testing.T) {
 		imgproc.ThemeLight: {14, 14, 14, 255},
 		imgproc.ThemeSepia: {59, 46, 30, 255},
 		imgproc.ThemeDark:  {222, 226, 232, 255},
+		imgproc.ThemeNight: imgproc.ThemeNight.Ink(),
 	}
 	for th, ink := range inks {
 		paper := th.Paper()

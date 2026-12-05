@@ -15,6 +15,7 @@ const (
 	ThemeLight Theme = iota
 	ThemeSepia
 	ThemeDark
+	ThemeNight
 )
 
 func (t Theme) String() string {
@@ -25,14 +26,16 @@ func (t Theme) String() string {
 		return "Sepia"
 	case ThemeDark:
 		return "Dark"
+	case ThemeNight:
+		return "Night"
 	default:
 		return "Unknown"
 	}
 }
 
-// Next returns the next theme in the cycle Light -> Sepia -> Dark -> Light.
+// Next returns the next theme in the cycle Light -> Sepia -> Dark -> Night -> Light.
 func (t Theme) Next() Theme {
-	return (t + 1) % 3
+	return (t + 1) % 4
 }
 
 // Background returns the window background color around the pages.
@@ -42,6 +45,8 @@ func (t Theme) Background() color.NRGBA {
 		return color.NRGBA{0xDC, 0xD3, 0xBF, 0xFF}
 	case ThemeDark:
 		return color.NRGBA{0x10, 0x13, 0x18, 0xFF}
+	case ThemeNight:
+		return color.NRGBA{0x0E, 0x0C, 0x09, 0xFF}
 	default:
 		return color.NRGBA{0xE8, 0xE8, 0xE8, 0xFF}
 	}
@@ -54,6 +59,8 @@ func (t Theme) Paper() color.NRGBA {
 		return sepiaPaper
 	case ThemeDark:
 		return darkPaper
+	case ThemeNight:
+		return nightPaper
 	default:
 		return color.NRGBA{0xFF, 0xFF, 0xFF, 0xFF}
 	}
@@ -66,6 +73,8 @@ func (t Theme) Ink() color.NRGBA {
 		return sepiaInk
 	case ThemeDark:
 		return darkInk
+	case ThemeNight:
+		return nightInk
 	default:
 		return color.NRGBA{0, 0, 0, 0xFF}
 	}
@@ -111,6 +120,9 @@ var (
 	// ink-blue night, matching the app's dark interface
 	darkPaper = color.NRGBA{27, 30, 37, 255}
 	darkInk   = color.NRGBA{222, 226, 232, 255}
+	// warm near-black with amber ink for evening reading
+	nightPaper = color.NRGBA{20, 17, 13, 255}
+	nightInk   = color.NRGBA{244, 208, 148, 255}
 )
 
 // themeTables holds per-channel, per-lightness offset lookup tables. For an
@@ -140,6 +152,7 @@ func buildTables(paper, ink color.NRGBA) themeTables {
 var (
 	sepiaTables = buildTables(sepiaPaper, sepiaInk)
 	darkTables  = buildTables(darkPaper, darkInk)
+	nightTables = buildTables(nightPaper, nightInk)
 )
 
 // ApplyTheme recolors an opaque rendered page in place. ThemeLight is a no-op.
@@ -153,6 +166,8 @@ func ApplyTheme(img *image.RGBA, t Theme) {
 		off = sepiaTables
 	case ThemeDark:
 		off = darkTables
+	case ThemeNight:
+		off = nightTables
 	default:
 		return
 	}

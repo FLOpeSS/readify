@@ -82,6 +82,8 @@ type palette struct {
 	topLight   color.NRGBA // 1px light along the top of raised surfaces (dark)
 }
 
+var allThemes = []imgproc.Theme{imgproc.ThemeLight, imgproc.ThemeSepia, imgproc.ThemeDark, imgproc.ThemeNight}
+
 func (a *App) palette() palette {
 	switch a.theme() {
 	case imgproc.ThemeDark:
@@ -94,6 +96,17 @@ func (a *App) palette() palette {
 			track: rgb(0x333946), shadow: color.NRGBA{A: 120},
 			faint: rgb(0x6b7281), edge: color.NRGBA{255, 255, 255, 20},
 			selected: color.NRGBA{200, 215, 255, 16}, topLight: color.NRGBA{255, 255, 255, 16},
+		}
+	case imgproc.ThemeNight:
+		// warm near-black with amber ink for evening reading
+		return palette{
+			bar: rgb(0x15110d), barFg: rgb(0xf4d094), barMuted: rgb(0xaa8e64),
+			accent: rgb(0xe5a145), accentSoft: rgb(0x382816), onAccent: rgb(0x181108),
+			sidebar: rgb(0x120f0b), hover: color.NRGBA{240, 190, 120, 18},
+			bg: rgb(0x0e0c09), surface: rgb(0x1d1712), line: rgb(0x2d241b),
+			track: rgb(0x382d22), shadow: color.NRGBA{A: 130},
+			faint: rgb(0x7c6649), edge: color.NRGBA{245, 210, 160, 22},
+			selected: color.NRGBA{240, 190, 120, 18}, topLight: color.NRGBA{245, 210, 160, 16},
 		}
 	case imgproc.ThemeSepia:
 		return palette{

@@ -62,7 +62,7 @@ type chromeUI struct {
 	btnLibrary, btnContents, btnSearch, btnText, btnListen, btnBookmark, btnMore, btnHistory widget.Clickable
 
 	// "Aa" panel
-	themeClicks   [3]widget.Clickable
+	themeClicks   [4]widget.Clickable
 	layoutClicks  [2]widget.Clickable
 	zoomOut       widget.Clickable
 	zoomIn        widget.Clickable
@@ -638,10 +638,10 @@ func (a *App) layoutTextPanel(gtx layout.Context, pal palette) layout.Dimensions
 		label("Theme"),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			var kids []layout.FlexChild
-			for i, t := range []imgproc.Theme{imgproc.ThemeLight, imgproc.ThemeSepia, imgproc.ThemeDark} {
+			for i, t := range allThemes {
 				i, t := i, t
 				if i > 0 {
-					kids = append(kids, layout.Rigid(layout.Spacer{Width: 10}.Layout))
+					kids = append(kids, layout.Rigid(layout.Spacer{Width: 8}.Layout))
 				}
 				kids = append(kids, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					return a.swatchChoice(gtx, &c.themeClicks[i], t, a.theme() == t, pal)
@@ -910,7 +910,7 @@ func (a *App) handleChromeClicks(gtx layout.Context) bool {
 	}
 
 	// Aa panel
-	for i, t := range []imgproc.Theme{imgproc.ThemeLight, imgproc.ThemeSepia, imgproc.ThemeDark} {
+	for i, t := range allThemes {
 		if c.themeClicks[i].Clicked(gtx) && a.theme() != t {
 			a.setTheme(t)
 		}

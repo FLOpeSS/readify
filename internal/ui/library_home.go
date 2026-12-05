@@ -59,7 +59,7 @@ type homeUI struct {
 
 	btnReading, btnHighlights, btnResume, btnAdd, mOpenPDF, mAddFolder widget.Clickable
 	btnEmptyOpen, btnEmptyFolder                                       widget.Clickable
-	themeClicks                                                        [3]widget.Clickable
+	themeClicks                                                        [4]widget.Clickable
 	addMenu                                                            bool
 	addScrim, addTag                                                   tag
 }
@@ -174,7 +174,7 @@ func (v *libraryView) updateHome(gtx layout.Context) {
 			v.chooseFolder()
 		}
 	}
-	for i, t := range []imgproc.Theme{imgproc.ThemeLight, imgproc.ThemeSepia, imgproc.ThemeDark} {
+	for i, t := range allThemes {
 		if v.themeClicks[i].Clicked(gtx) {
 			a.setTheme(t)
 		}
@@ -356,10 +356,10 @@ func (v *libraryView) themeRow(gtx layout.Context, pal palette) layout.Dimension
 			layout.Flexed(1, a.sectionLabel("Theme", pal)),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				var kids []layout.FlexChild
-				for i, t := range []imgproc.Theme{imgproc.ThemeLight, imgproc.ThemeSepia, imgproc.ThemeDark} {
+				for i, t := range allThemes {
 					i, t := i, t
 					if i > 0 {
-						kids = append(kids, layout.Rigid(layout.Spacer{Width: 8}.Layout))
+						kids = append(kids, layout.Rigid(layout.Spacer{Width: 6}.Layout))
 					}
 					kids = append(kids, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return v.themeDot(gtx, &v.themeClicks[i], t, a.theme() == t, pal)
@@ -945,7 +945,7 @@ func (v *libraryView) coverWash(gtx layout.Context, pal palette, b library.Book,
 	}
 	strength := float32(0.22)
 	switch v.a.theme() {
-	case imgproc.ThemeDark:
+	case imgproc.ThemeDark, imgproc.ThemeNight:
 		strength = 0.30
 	case imgproc.ThemeSepia:
 		strength = 0.16

@@ -274,6 +274,8 @@ func inkColor(t imgproc.Theme) color.NRGBA {
 	switch t {
 	case imgproc.ThemeDark:
 		return rgb(0xd8d8d8)
+	case imgproc.ThemeNight:
+		return t.Ink()
 	case imgproc.ThemeSepia:
 		return rgb(0x3b2e1e)
 	default:

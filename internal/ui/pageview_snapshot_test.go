@@ -71,7 +71,7 @@ func TestPageViewSnapshots(t *testing.T) {
 		if n := 8 + 2*9; n < len(words) {
 			v.showCentered(page, words[n][0], words[n][1])
 		}
-		for _, th := range []imgproc.Theme{imgproc.ThemeLight, imgproc.ThemeSepia, imgproc.ThemeDark} {
+		for _, th := range allThemes {
 			a.setTheme(th)
 			shot("p02-highlights-"+strings.ToLower(th.String()), 12)
 		}

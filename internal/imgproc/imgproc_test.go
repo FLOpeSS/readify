@@ -11,6 +11,7 @@ func TestThemeString(t *testing.T) {
 		ThemeLight: "Light",
 		ThemeSepia: "Sepia",
 		ThemeDark:  "Dark",
+		ThemeNight: "Night",
 	}
 	for th, want := range cases {
 		if got := th.String(); got != want {
@@ -26,8 +27,11 @@ func TestThemeNext(t *testing.T) {
 	if got := ThemeSepia.Next(); got != ThemeDark {
 		t.Errorf("Sepia.Next() = %v, want Dark", got)
 	}
-	if got := ThemeDark.Next(); got != ThemeLight {
-		t.Errorf("Dark.Next() = %v, want Light", got)
+	if got := ThemeDark.Next(); got != ThemeNight {
+		t.Errorf("Dark.Next() = %v, want Night", got)
+	}
+	if got := ThemeNight.Next(); got != ThemeLight {
+		t.Errorf("Night.Next() = %v, want Light", got)
 	}
 }
 
@@ -36,11 +40,13 @@ func TestThemeBackgroundPaper(t *testing.T) {
 		ThemeLight: {0xE8, 0xE8, 0xE8, 0xFF},
 		ThemeSepia: {0xDC, 0xD3, 0xBF, 0xFF},
 		ThemeDark:  {0x10, 0x13, 0x18, 0xFF},
+		ThemeNight: {0x0E, 0x0C, 0x09, 0xFF},
 	}
 	wantPaper := map[Theme]color.NRGBA{
 		ThemeLight: {0xFF, 0xFF, 0xFF, 0xFF},
 		ThemeSepia: {244, 236, 216, 0xFF},
 		ThemeDark:  {27, 30, 37, 0xFF},
+		ThemeNight: {20, 17, 13, 0xFF},
 	}
 	for th, want := range wantBg {
 		if got := th.Background(); got != want {
