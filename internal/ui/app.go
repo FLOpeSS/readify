@@ -342,10 +342,43 @@ func (a *App) goToPage(p int) {
 	b := a.book
 	b.viewer.GoToPage(p)
 	if b.reflow.on {
-		b.reflow.target = p
+		b.reflow.target, b.reflow.chapter = p, false
 		if !b.reflow.building {
 			a.reflowScrollTo(p)
 		}
+	}
+}
+
+// goToChapter shows the chapter starting on page p: in reflow, its heading
+// rather than the end of the chapter before it on the same page.
+func (a *App) goToChapter(p int) {
+	a.goToPage(p)
+	if u := &a.book.reflow; u.on {
+		u.chapter = true
+		if !u.building {
+			a.reflowShow(reflowChapterBlock(u.blocks, p))
+			u.chapter = false
+		}
+	}
+}
+
+// goToRange shows chars [start,end) of page p, e.g. a highlight: in the
+// page view scrolled to the words, in reflow at their paragraph.
+func (a *App) goToRange(p, start, end int) {
+	b := a.book
+	u := &b.reflow
+	if !u.on || u.building {
+		a.goToPage(p)
+		if start >= 0 && end > start {
+			b.viewer.ShowRange(p, start, end)
+		}
+		return
+	}
+	b.viewer.GoToPage(p)
+	if i := reflowBlockOf(u.blocks, p, start); i >= 0 {
+		a.reflowShow(i)
+	} else {
+		a.reflowScrollTo(p)
 	}
 }
 
@@ -737,7 +770,7 @@ func (a *App) handleClicks(gtx layout.Context) {
 		for i := range b.tocClicks {
 			if b.tocClicks[i].Clicked(gtx) {
 				if p := b.contents()[i].Page; p >= 0 {
-					a.goToPage(p)
+					a.goToChapter(p)
 				}
 				refocus = true
 			}

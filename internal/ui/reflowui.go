@@ -34,7 +34,8 @@ type reflowUI struct {
 	lastTop  int // first visible block last frame
 	lastOff  int
 	restore  *layout.Position // exact place to show once built (reopening a book)
-
+	topPad   int              // px under the top bar; jumps leave this much above their block
+	chapter  bool             // the pending target is a chapter: show its heading
 }
 
 const (
@@ -92,23 +93,62 @@ func (a *App) reflowTopBlock() (reflow.Block, bool) {
 	return u.blocks[i], true
 }
 
-// reflowScrollTo shows the first block that starts on or after page.
+// reflowScrollTo shows the first block that reaches page.
 func (a *App) reflowScrollTo(page int) {
+	a.reflowShow(reflowBlockFor(a.book.reflow.blocks, page))
+}
+
+// reflowShow scrolls so block i starts just below the top bar, like a page
+// jump in the page view.
+func (a *App) reflowShow(i int) {
 	u := &a.book.reflow
-	for i, blk := range u.blocks {
+	if i < 0 || i >= len(u.blocks) {
+		return
+	}
+	u.list.Position = layout.Position{First: i, Offset: -u.topPad}
+}
+
+// reflowBlockFor returns the first block that reaches page (a paragraph
+// continuing from the page before counts), or the last block when no text
+// is on or after that page (e.g. trailing image pages).
+func reflowBlockFor(blocks []reflow.Block, page int) int {
+	for i, blk := range blocks {
+		if len(blk.Spans) > 0 && blk.Spans[len(blk.Spans)-1].Page >= page {
+			return i
+		}
+	}
+	return len(blocks) - 1
+}
+
+// reflowChapterBlock returns the first heading that starts on page: where
+// a chapter that begins mid-page opens. Without one it is reflowBlockFor.
+func reflowChapterBlock(blocks []reflow.Block, page int) int {
+	for i, blk := range blocks {
 		if len(blk.Spans) == 0 {
 			continue
 		}
-		last := blk.Spans[len(blk.Spans)-1].Page
-		if last >= page {
-			u.list.Position = layout.Position{First: i}
-			return
+		if p := blk.Spans[0].Page; p > page {
+			break
+		} else if p == page && blk.Kind == reflow.Heading {
+			return i
 		}
 	}
-	// No text on or after that page (e.g. trailing image pages): show the end.
-	if len(u.blocks) > 0 {
-		u.list.Position = layout.Position{First: len(u.blocks) - 1}
+	return reflowBlockFor(blocks, page)
+}
+
+// reflowBlockOf returns the block holding char k of page, or -1.
+func reflowBlockOf(blocks []reflow.Block, page, k int) int {
+	for i, blk := range blocks {
+		for _, s := range blk.Spans {
+			if s.Page == page && k >= s.Start && k < s.End {
+				return i
+			}
+			if s.Page > page {
+				return -1
+			}
+		}
 	}
+	return -1
 }
 
 // buildReflow analyzes every page in the background.
@@ -167,10 +207,12 @@ func (a *App) pollReflow() {
 		}
 		if r := u.restore; r != nil && r.First < len(blocks) {
 			u.list.Position = *r // the exact place saved last time
+		} else if u.chapter {
+			a.reflowShow(reflowChapterBlock(blocks, u.target))
 		} else {
 			a.reflowScrollTo(u.target)
 		}
-		u.restore = nil
+		u.restore, u.chapter = nil, false
 	default:
 	}
 }
@@ -214,6 +256,7 @@ func (a *App) layoutReflow(gtx layout.Context, pal palette) layout.Dimensions {
 		face = reflowSans
 	}
 	ink := inkColor(t)
+	u.topPad = gtx.Dp(topBarH)
 	colW := min(gtx.Dp(unit.Dp(p.ReflowWidth)), size.X-gtx.Dp(48))
 	side := (size.X - colW) / 2
 

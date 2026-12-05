@@ -519,6 +519,9 @@ func (a *App) startReading() {
 		v.ClearSelection()
 	} else if c.paused {
 		from, ok = c.cur, true
+	} else if blk, has := a.reflowTopBlock(); b.reflow.on && has && len(blk.Spans) > 0 {
+		// reflow: the first paragraph on screen, not the top of its page
+		from, ok = c.src.firstFrom(blk.Spans[0].Page, blk.Spans[0].Start)
 	} else {
 		page := v.CurrentPage()
 		k := 0
@@ -620,6 +623,7 @@ func (a *App) pollReading() {
 			a.book.viewer.SetSpeaking(true, r.Page, r.Start, r.End)
 			if c.follow {
 				a.book.viewer.ShowRange(r.Page, r.Start, r.End)
+				a.reflowFollow(r.Page, r.Start)
 			}
 			continue
 		case err := <-c.stopCh:
@@ -636,6 +640,24 @@ func (a *App) pollReading() {
 		default:
 		}
 		return
+	}
+}
+
+// reflowFollow keeps the sentence being read on screen in reflow mode:
+// when its paragraph is above the screen or at its bottom edge, the text
+// scrolls to put that paragraph at the top.
+func (a *App) reflowFollow(page, k int) {
+	u := &a.book.reflow
+	if !u.on || u.building {
+		return
+	}
+	i := reflowBlockOf(u.blocks, page, k)
+	if i < 0 {
+		return
+	}
+	pos := u.list.Position
+	if i < pos.First || i > pos.First+max(0, pos.Count-2) {
+		a.reflowShow(i)
 	}
 }
 
