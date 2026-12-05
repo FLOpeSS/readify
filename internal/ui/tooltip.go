@@ -50,6 +50,10 @@ func (a *App) tooltip(c *widget.Clickable) (label, keys string, align tipAlign, 
 	case &ch.btnText:
 		return "Theme, layout and text", "", tipCenter, true
 	case &ch.btnListen:
+		// The voice's engine is told here, not in the reading bar.
+		if b := a.book; b != nil && b.comfort.narr != nil {
+			return "Read aloud · " + b.comfort.narr.Engine.Name(), "L", tipCenter, true
+		}
 		return "Read aloud", "L", tipCenter, true
 	case &ch.btnBookmark:
 		return "Bookmark this page", "Ctrl+B", tipEnd, true

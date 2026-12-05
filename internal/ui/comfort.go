@@ -698,10 +698,6 @@ func (a *App) layoutReadingBar(gtx layout.Context, pal palette) {
 		if playing {
 			play = icPause
 		}
-		engine := ""
-		if c.narr != nil {
-			engine = c.narr.Engine.Name()
-		}
 		// Media icons from the app's icon set: "✕" has no glyph in the
 		// bundled fonts (it drew an empty box) and ⏮/⏭ came from the
 		// emoji font as filled squares unlike every other control.
@@ -717,12 +713,6 @@ func (a *App) layoutReadingBar(gtx layout.Context, pal palette) {
 				return l.Layout(gtx)
 			}),
 			layout.Rigid(a.flatButton(&c.btnFaster, "+", false, pal)),
-			layout.Rigid(layout.Spacer{Width: 8}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				l := material.Caption(a.th, engine)
-				l.Color = pal.barMuted
-				return l.Layout(gtx)
-			}),
 			layout.Rigid(layout.Spacer{Width: 4}.Layout),
 			layout.Rigid(a.iconButton(&c.btnCloseNarr, icClose, false, pal)),
 		)
