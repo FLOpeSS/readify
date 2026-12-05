@@ -6,6 +6,10 @@ import (
 	"time"
 )
 
+// textVersion is the version of the indexed text (normalizePageText).
+// Bump it when that changes: books indexed before are indexed again.
+const textVersion = 1
+
 // batchSize is how many pages are committed at a time, so IndexBook releases
 // the write lock frequently and does not block concurrent readers for long.
 const batchSize = 100
@@ -84,7 +88,7 @@ func (db *DB) IndexBook(ctx context.Context, id int64, src TextSource, progress 
 		return err
 	}
 
-	_, err := db.db.Exec(`UPDATE books SET indexed_at = ? WHERE id = ?`, timeToNano(time.Now()), id)
+	_, err := db.db.Exec(`UPDATE books SET indexed_at = ?, text_version = ? WHERE id = ?`, timeToNano(time.Now()), textVersion, id)
 	return err
 }
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -251,6 +252,15 @@ func scanAnnotation(s rowScanner) (Annotation, error) {
 // ExportMarkdown writes the annotations of one book as Markdown, for note apps
 // like Obsidian.
 func ExportMarkdown(w io.Writer, title, author string, chapters []ExportChapter, anns []Annotation) error {
+	return ExportMarkdownPages(w, title, author, chapters, anns, nil)
+}
+
+// ExportMarkdownPages is ExportMarkdown citing pages by the number the
+// book prints on them (pageName(0-based page)); nil cites page+1.
+func ExportMarkdownPages(w io.Writer, title, author string, chapters []ExportChapter, anns []Annotation, pageName func(int) string) error {
+	if pageName == nil {
+		pageName = func(p int) string { return strconv.Itoa(p + 1) }
+	}
 	var highlights, bookmarks []Annotation
 	for _, a := range anns {
 		if a.Kind == AnnotBookmark {
@@ -340,7 +350,7 @@ func ExportMarkdown(w io.Writer, title, author string, chapters []ExportChapter,
 	}
 
 	emit := func(a Annotation) {
-		blocks = append(blocks, quoteBlock(a))
+		blocks = append(blocks, quoteBlock(a, pageName(a.Page)))
 		if note := strings.TrimRight(a.Note, " \t\r\n"); note != "" {
 			// Notes keep their Markdown (lists, emphasis), but a line
 			// starting with # would become a heading and break the outline.
@@ -391,7 +401,7 @@ func ExportMarkdown(w io.Writer, title, author string, chapters []ExportChapter,
 		blocks = append(blocks, "## Bookmarks")
 		lines := make([]string, 0, len(bookmarks))
 		for _, b := range bookmarks {
-			line := fmt.Sprintf("- p. %d", b.Page+1)
+			line := "- p. " + pageName(b.Page)
 			if b.Text != "" {
 				line += " — " + b.Text
 			}
@@ -405,7 +415,7 @@ func ExportMarkdown(w io.Writer, title, author string, chapters []ExportChapter,
 }
 
 // quoteBlock renders a highlight's quoted text and page/color line.
-func quoteBlock(a Annotation) string {
+func quoteBlock(a Annotation, page string) string {
 	var lines []string
 	for _, line := range strings.Split(a.Text, "\n") {
 		line = strings.Join(strings.Fields(line), " ")
@@ -414,7 +424,7 @@ func quoteBlock(a Annotation) string {
 		}
 		lines = append(lines, "> "+escapeQuoteLine(line))
 	}
-	lines = append(lines, fmt.Sprintf("> — p. %d · %s", a.Page+1, a.Color.String()))
+	lines = append(lines, fmt.Sprintf("> — p. %s · %s", page, a.Color.String()))
 	return strings.Join(lines, "\n")
 }
 

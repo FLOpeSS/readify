@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"log"
 	"sync/atomic"
 
 	"gioui.org/font"
@@ -29,7 +30,7 @@ type reflowUI struct {
 	blocks   []reflow.Block
 	building bool
 	done     atomic.Int32 // pages analyzed so far (progress)
-	buildCh  chan []reflow.Block
+	buildCh  chan reflow.Analysis
 	cancel   context.CancelFunc
 	target   int // page to show once the build finishes
 	list     widget.List
@@ -193,11 +194,17 @@ func (a *App) buildReflow() {
 	ctx, cancel := context.WithCancel(context.Background())
 	u.cancel, u.building = cancel, true
 	u.done.Store(0)
-	u.buildCh = make(chan []reflow.Block, 1)
-	ch, doc, v, inv := u.buildCh, b.doc, b.viewer, a.invalidate
+	u.buildCh = make(chan reflow.Analysis, 1)
+	ch, doc, v, inv, file := u.buildCh, b.doc, b.viewer, a.invalidate, b.file
 	b.bgWG.Add(1)
 	go func() {
 		defer b.bgWG.Done()
+		if an, ok := reflow.LoadCache(file); ok {
+			u.done.Store(int32(doc.PageCount()))
+			ch <- an
+			inv()
+			return
+		}
 		pages := make([]reflow.Page, 0, doc.PageCount())
 		for i := 0; i < doc.PageCount(); i++ {
 			if ctx.Err() != nil {
@@ -210,7 +217,11 @@ func (a *App) buildReflow() {
 				inv()
 			}
 		}
-		ch <- reflow.Build(pages)
+		an := reflow.Analyze(pages)
+		if err := reflow.SaveCache(file, an); err != nil {
+			log.Printf("text analysis cache: %v", err)
+		}
+		ch <- an
 		inv()
 	}()
 }
@@ -221,14 +232,15 @@ func (a *App) pollReflow() {
 		return
 	}
 	select {
-	case blocks := <-u.buildCh:
+	case an := <-u.buildCh:
+		blocks := an.Blocks
 		u.blocks, u.building = blocks, false
 		u.sel.reset()
 		b := a.book
 		// The same analysis gives a table of contents to PDFs without one.
 		if len(b.doc.Outline()) == 0 {
 			b.generatedTOC = nil
-			for _, ch := range reflow.Outline(blocks) {
+			for _, ch := range an.Chapters {
 				b.generatedTOC = append(b.generatedTOC, pdf.OutlineItem{Title: ch.Title, Page: ch.Page, Depth: ch.Depth, Num: ch.Num, Name: ch.Name})
 			}
 			b.tocClicks = make([]widget.Clickable, len(b.generatedTOC))

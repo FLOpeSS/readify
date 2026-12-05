@@ -74,6 +74,7 @@ type Document struct {
 	Author  string
 	sizes   []Size
 	outline []OutlineItem
+	labels  PageLabels
 }
 
 // ErrClosed is returned by methods called after Close.
@@ -126,6 +127,7 @@ func Open(path string) (*Document, error) {
 	if bm, err := inst.GetBookmarks(&requests.GetBookmarks{Document: d.ref}); err == nil {
 		d.outline = flatten(bm.Bookmarks, 0, nil)
 	}
+	d.labels = d.readPageLabels()
 	return d, nil
 }
 

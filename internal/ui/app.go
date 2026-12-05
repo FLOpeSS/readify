@@ -9,7 +9,6 @@ import (
 	"log"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +45,7 @@ const (
 // book is an open document and everything tied to it.
 type book struct {
 	doc    *pdf.Document
+	file   string // the file opened: a scan's searchable copy when it has one
 	r      *render.Renderer
 	viewer *Viewer
 	title  string
@@ -240,8 +240,8 @@ func (a *App) openAt(path string, page int) {
 	if err != nil && isCopy {
 		// A damaged searchable copy must never lock the book out.
 		log.Printf("OCR copy %s unusable (%v); opening the original", src, err)
-		isCopy = false
-		doc, err = pdf.Open(path)
+		src, isCopy = path, false
+		doc, err = pdf.Open(src)
 	}
 	if err == nil && isCopy {
 		doc.Path = path
@@ -258,7 +258,7 @@ func (a *App) openAt(path string, page int) {
 
 	saved, _ := a.store.Book(path)
 	style := render.Style{Theme: a.theme(), Crop: saved.Crop}
-	b := &book{doc: doc, title: librarian.BookTitle(doc.Title, path)}
+	b := &book{doc: doc, file: src, title: librarian.BookTitle(doc.Title, path)}
 	if lb, err := a.lib.AddOpen(path, doc); err == nil {
 		b.id = lb.ID
 		b.title = librarian.CleanTitle(lb.Title)
@@ -311,6 +311,7 @@ func (a *App) openAt(path string, page int) {
 		}
 	}
 	b.ocr.isCopy = isCopy
+	saveLabels(path, doc.PageLabels()) // for the Highlights view
 	b.ocr.noticeOff = saved.ScanNotice
 	a.checkScanned()
 	a.loadAnnots()
@@ -828,8 +829,9 @@ func (a *App) handleClicks(gtx layout.Context) {
 				break
 			}
 			if s, ok := ev.(widget.SubmitEvent); ok {
-				if n, err := strconv.Atoi(strings.TrimSpace(s.Text)); err == nil {
-					a.goToPage(n - 1)
+				// a printed page number ("xii", "41") or the page's place
+				if p, ok := b.doc.PageLabels().Find(s.Text, b.doc.PageCount()); ok {
+					a.goToPage(p)
 				}
 				refocus = true
 			}
@@ -957,7 +959,7 @@ func (a *App) layoutTOCList(gtx layout.Context, pal palette, items []pdf.Outline
 								if it.Page < 0 {
 									return layout.Dimensions{}
 								}
-								l := material.Caption(a.th, "  "+strconv.Itoa(it.Page+1))
+								l := material.Caption(a.th, "  "+a.pageName(it.Page))
 								l.Color = pal.faint
 								return l.Layout(gtx)
 							}),

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"gioui.org/io/clipboard"
@@ -20,6 +21,7 @@ import (
 	"gioui.org/widget/material"
 
 	"github.com/sneto/reader/internal/ocr"
+	"github.com/sneto/reader/internal/reflow"
 )
 
 // ocrJob is a running OCR of one book. Only one runs at a time; it keeps
@@ -31,6 +33,8 @@ type ocrJob struct {
 	started time.Time
 	cancel  context.CancelFunc
 	done    chan error
+	pages   int          // in the book
+	pagesOK atomic.Int32 // pages recognized so far
 }
 
 // ocrUI is the per-book scan state.
@@ -110,7 +114,7 @@ func (a *App) startOCR(redo bool) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	job := &ocrJob{path: b.doc.Path, bookID: b.id, title: b.title, started: time.Now(), cancel: cancel, done: make(chan error, 1)}
+	job := &ocrJob{path: b.doc.Path, bookID: b.id, title: b.title, started: time.Now(), cancel: cancel, done: make(chan error, 1), pages: b.doc.PageCount()}
 	a.ocrJob = job
 	dst := ocr.CopyPath(job.path, st.Size(), st.ModTime())
 	inv := a.invalidate
@@ -119,9 +123,13 @@ func (a *App) startOCR(redo bool) {
 		if redo {
 			run = ocr.Redo
 		}
-		err := run(ctx, job.path, dst, langs)
+		err := run(ctx, job.path, dst, langs, func(n int) { job.pagesOK.Store(int32(n)) })
 		if err == nil {
 			ocr.PruneOld(job.path, dst) // copies of older versions of this file
+			// The book now opens from the copy, with new text: its analysis
+			// is made again.
+			reflow.DropCache(dst)
+			reflow.DropCache(job.path)
 		}
 		job.done <- err
 		inv()
@@ -266,8 +274,7 @@ func (a *App) layoutOCRBanner(gtx layout.Context, pal palette) {
 		var buttons []layout.FlexChild
 		switch {
 		case running:
-			el := time.Since(job.started).Round(time.Second)
-			msg = fmt.Sprintf("Recognizing the text of this scan… %d:%02d", int(el.Minutes()), int(el.Seconds())%60)
+			msg = "Recognizing the text of this scan… " + ocrProgress(time.Since(job.started), int(job.pagesOK.Load()), job.pages)
 			buttons = append(buttons, layout.Rigid(a.flatButton(&u.btnStop, "Cancel", false, pal)))
 		case poorText:
 			msg = "This text was read from scanned pages when the PDF was made, and it has mistakes. Page view shows the pages as printed."
@@ -311,4 +318,36 @@ func (a *App) layoutOCRBanner(gtx layout.Context, pal palette) {
 	event.Op(gtx.Ops, &u.bannerTag)
 	area.Pop()
 	call.Add(gtx.Ops)
+}
+
+// ocrProgress tells how far text recognition is: "page 120 of 554 · about
+// 9 min left". Until enough pages are done to know the rate, it shows the
+// time so far instead of a guess.
+func ocrProgress(elapsed time.Duration, done, total int) string {
+	el := elapsed.Round(time.Second)
+	clock := fmt.Sprintf("%d:%02d", int(el.Minutes()), int(el.Seconds())%60)
+	switch {
+	case done <= 0 || total <= 0:
+		return clock
+	case done >= total:
+		return fmt.Sprintf("page %d of %d · finishing", total, total)
+	case done < max(5, total/50): // the first pages finish together
+		return fmt.Sprintf("page %d of %d · %s", done, total, clock)
+	}
+	left := elapsed * time.Duration(total-done) / time.Duration(done)
+	return fmt.Sprintf("page %d of %d · %s", done, total, timeLeft(left))
+}
+
+// timeLeft is a rough remaining time: "about 9 min left".
+func timeLeft(d time.Duration) string {
+	m := int((d + time.Minute - 1) / time.Minute) // rounded up
+	switch {
+	case d < time.Minute:
+		return "less than a minute left"
+	case m < 60:
+		return fmt.Sprintf("about %d min left", m)
+	case m%60 == 0:
+		return fmt.Sprintf("about %d h left", m/60)
+	}
+	return fmt.Sprintf("about %d h %d min left", m/60, m%60)
 }

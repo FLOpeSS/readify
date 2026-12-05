@@ -309,7 +309,7 @@ func (a *App) layoutBottomBar(gtx layout.Context, pal palette, interactive bool)
 	n := b.doc.PageCount()
 	cur := v.CurrentPage()
 	if !gtx.Focused(&a.pageEd) {
-		if s := fmt.Sprint(cur + 1); a.pageEd.Text() != s {
+		if s := a.pageName(cur); a.pageEd.Text() != s {
 			a.pageEd.SetText(s)
 		}
 	}
@@ -341,13 +341,16 @@ func (a *App) bottomRow(gtx layout.Context, pal palette, cur, n int, muted func(
 					return layout.Dimensions{}
 				}
 				p := v.back[len(v.back)-1].page
-				return layout.Inset{Right: 6}.Layout(gtx, a.flatButton(&c.btnHistory, fmt.Sprintf("← p. %d", p+1), false, pal))
+				return layout.Inset{Right: 6}.Layout(gtx, a.flatButton(&c.btnHistory, "← p. "+a.pageName(p), false, pal))
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				// the current page, in a small field you can type a page into
 				gtx.Constraints.Min.Y = 0
 				return inputBox(gtx, pal, gtx.Focused(&a.pageEd), 6, func(gtx layout.Context) layout.Dimensions {
 					w := gtx.Dp(44)
+					if len(a.pageEd.Text()) > 4 { // a long printed number ("xxviii")
+						w = gtx.Dp(64)
+					}
 					gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 					return layout.Inset{Top: 3, Bottom: 3, Left: 4, Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						e := material.Editor(a.th, &a.pageEd, "")
@@ -359,7 +362,7 @@ func (a *App) bottomRow(gtx layout.Context, pal palette, cur, n int, muted func(
 					})
 				})
 			}),
-			layout.Rigid(muted(fmt.Sprintf("  of %d", n))),
+			layout.Rigid(muted("  "+pageBoxSuffix(a.book.doc.PageLabels(), cur, n))),
 			layout.Rigid(layout.Spacer{Width: 14}.Layout),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return a.layoutTrack(gtx, pal, cur, n) }),
 			layout.Rigid(layout.Spacer{Width: 14}.Layout),
@@ -434,10 +437,10 @@ func (a *App) trackLabel(gtx layout.Context, pal palette, chs []pdf.OutlineItem,
 	c := &a.chrome
 	x := clampInt(c.trackX, 0, w)
 	page := int(math.Round(float64(x) / float64(w) * float64(n-1)))
-	label := fmt.Sprintf("Page %d", page+1)
+	label := "Page " + a.pageName(page)
 	for _, ch := range chs {
 		if ch.Page >= 0 && ch.Page <= page {
-			label = fmt.Sprintf("Page %d · %s", page+1, ch.Title)
+			label = "Page " + a.pageName(page) + " · " + ch.Title
 		}
 	}
 	// marker on the track

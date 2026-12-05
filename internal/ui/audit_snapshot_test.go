@@ -168,7 +168,8 @@ func TestAuditSnapshots(t *testing.T) {
 	}
 
 	// --- OCR in progress --------------------------------------------------
-	a.ocrJob = &ocrJob{path: b.doc.Path, title: b.title, started: time.Now().Add(-95 * time.Second), cancel: func() {}, done: make(chan error)}
+	a.ocrJob = &ocrJob{path: b.doc.Path, title: b.title, started: time.Now().Add(-95 * time.Second), cancel: func() {}, done: make(chan error), pages: b.doc.PageCount()}
+	a.ocrJob.pagesOK.Store(int32(b.doc.PageCount() / 5))
 	visible()
 	shot("a14-ocr-running", 6)
 	a.ocrJob = nil

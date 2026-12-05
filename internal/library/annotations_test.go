@@ -3,6 +3,7 @@ package library
 import (
 	"database/sql"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -471,5 +472,29 @@ func TestExportMarkdownEdgeCases(t *testing.T) {
 	}
 	if sb.String() != want {
 		t.Errorf("ExportMarkdown mismatch:\n--- got ---\n%s\n--- want ---\n%s", sb.String(), want)
+	}
+}
+
+// TestExportMarkdownPages cites pages by the numbers the book prints.
+func TestExportMarkdownPages(t *testing.T) {
+	anns := []Annotation{
+		{Kind: AnnotHighlight, Page: 2, Start: 0, End: 1, Text: "preface", Color: ColorYellow},
+		{Kind: AnnotHighlight, Page: 41, Start: 0, End: 1, Text: "body", Color: ColorYellow},
+		{Kind: AnnotBookmark, Page: 41, Start: -1, End: -1},
+	}
+	name := func(p int) string {
+		if p < 5 {
+			return []string{"i", "ii", "iii", "iv", "v"}[p]
+		}
+		return strconv.Itoa(p - 4)
+	}
+	var sb strings.Builder
+	if err := ExportMarkdownPages(&sb, "Book", "", nil, anns, name); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"> — p. iii · yellow", "> — p. 37 · yellow", "- p. 37\n"} {
+		if !strings.Contains(sb.String(), want) {
+			t.Errorf("export lacks %q:\n%s", want, sb.String())
+		}
 	}
 }
