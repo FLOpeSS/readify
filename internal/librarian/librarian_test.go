@@ -258,7 +258,7 @@ func TestScannedBookBecomesSearchable(t *testing.T) {
 	}
 
 	st, _ := os.Stat(scan)
-	if err := ocr.Run(context.Background(), scan, ocr.CopyPath(scan, st.Size(), st.ModTime()), langs); err != nil {
+	if err := ocr.Run(context.Background(), scan, ocr.CopyPath(scan, st.Size(), st.ModTime()), langs, nil); err != nil {
 		t.Fatal(err)
 	}
 	l.Reindex(b.ID)

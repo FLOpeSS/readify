@@ -85,10 +85,14 @@ func TestRunOnScan(t *testing.T) {
 	scan := scanOf(t, book, 10)
 	out := filepath.Join(t.TempDir(), "ocr.pdf")
 	start := time.Now()
-	if err := Run(context.Background(), scan, out, langs); err != nil {
+	done := 0
+	if err := Run(context.Background(), scan, out, langs, func(n int) { done = n }); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("OCR (%v) of one page took %v", langs, time.Since(start))
+	if done != 1 {
+		t.Errorf("progress reported %d pages done, want 1", done)
+	}
 	d, err := pdf.Open(out)
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +120,7 @@ func TestRunCancel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	out := filepath.Join(t.TempDir(), "ocr.pdf")
-	if err := Run(ctx, scan, out, []string{"eng"}); err == nil {
+	if err := Run(ctx, scan, out, []string{"eng"}, nil); err == nil {
 		t.Skip("OCR finished before the cancel; machine too fast to test")
 	}
 	if _, err := os.Stat(out); err == nil {
@@ -210,7 +214,7 @@ func TestRedoReplacesOldText(t *testing.T) {
 	word := probeWord(t, book, 10)
 	scan := scanOf(t, book, 10)
 	first := filepath.Join(t.TempDir(), "first.pdf")
-	if err := Run(context.Background(), scan, first, langs); err != nil {
+	if err := Run(context.Background(), scan, first, langs, nil); err != nil {
 		t.Fatal(err)
 	}
 	d, err := pdf.Open(first)
@@ -223,7 +227,7 @@ func TestRedoReplacesOldText(t *testing.T) {
 	firstText, _ := d.PageText(0)
 	d.Close()
 	again := filepath.Join(t.TempDir(), "again.pdf")
-	if err := Redo(context.Background(), first, again, langs); err != nil {
+	if err := Redo(context.Background(), first, again, langs, nil); err != nil {
 		t.Fatal(err)
 	}
 	d, err = pdf.Open(again)

@@ -6,7 +6,6 @@
 package ocr
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
@@ -138,10 +137,14 @@ func NeedsOCR(doc *pdf.Document) bool {
 	return samples > 0 && empty*4 >= samples*3 // at least 75% empty
 }
 
+// Progress is told how many pages are done, each time one is.
+type Progress func(done int)
+
 // Run writes a searchable copy of src to dst. Pages that already have text
-// are kept as they are. It can take minutes; cancel ctx to stop.
-func Run(ctx context.Context, src, dst string, langs []string) error {
-	return run(ctx, src, dst, langs, "--skip-text")
+// are kept as they are. It can take minutes; cancel ctx to stop. progress
+// may be nil.
+func Run(ctx context.Context, src, dst string, langs []string, progress Progress) error {
+	return run(ctx, src, dst, langs, "--skip-text", progress)
 }
 
 // Redo writes a copy of src to dst with every page read again from its
@@ -149,11 +152,11 @@ func Run(ctx context.Context, src, dst string, langs []string) error {
 // pages are single images (see ScannedWithText): OCRmyPDF's --redo-ocr
 // mistakes an old scanner's text layer for typeset text and keeps it, so
 // the pages are rasterized and recognized anew (--force-ocr).
-func Redo(ctx context.Context, src, dst string, langs []string) error {
-	return run(ctx, src, dst, langs, "--force-ocr")
+func Redo(ctx context.Context, src, dst string, langs []string, progress Progress) error {
+	return run(ctx, src, dst, langs, "--force-ocr", progress)
 }
 
-func run(ctx context.Context, src, dst string, langs []string, mode string) error {
+func run(ctx context.Context, src, dst string, langs []string, mode string, progress Progress) error {
 	bin, err := exec.LookPath("ocrmypdf")
 	if err != nil {
 		return ErrNotInstalled
@@ -179,7 +182,7 @@ func run(ctx context.Context, src, dst string, langs []string, mode string) erro
 		"--optimize", "0", // keep the original images untouched
 		"--jobs", fmt.Sprint(max(1, runtime.NumCPU()-1)),
 		"--language", strings.Join(langs, "+"),
-		"--quiet",
+		"-v1", // logs each page as it is done (see pageLog)
 		src, tmp)
 	cmd.Env = append(os.Environ(), "TMPDIR="+work)
 	// Run in its own process group and stop the whole group on cancel:
@@ -188,17 +191,13 @@ func run(ctx context.Context, src, dst string, langs []string, mode string) erro
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	log := &pageLog{progress: progress}
+	cmd.Stderr = log
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		msg := strings.TrimSpace(stderr.String())
-		if i := strings.LastIndex(msg, "\n"); i >= 0 {
-			msg = msg[i+1:] // the last line is the useful one
-		}
-		return fmt.Errorf("ocrmypdf: %v: %s", err, msg)
+		return fmt.Errorf("ocrmypdf: %v: %s", err, log.last) // the last line is the useful one
 	}
 	// Make sure the data is on disk before the copy appears under its name.
 	f, err := os.Open(tmp)
