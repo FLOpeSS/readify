@@ -23,7 +23,7 @@ const pageShift = 20
 const pageMask = 1<<pageShift - 1
 
 // schemaVersion is the current database schema version (PRAGMA user_version).
-const schemaVersion = 4
+const schemaVersion = 5
 
 // bookTextDDL is the FTS5 schema. book_id and page are kept UNINDEXED only to
 // serve the JOIN and result columns; identity is encoded in the rowid.
@@ -139,6 +139,7 @@ func (db *DB) initSchema() error {
 		)`,
 		annotationsDDL,
 		annotationsIndexDDL,
+		chaptersDDL,
 	}
 	for _, s := range stmts {
 		if _, err := db.db.Exec(s); err != nil {
@@ -169,6 +170,11 @@ func (db *DB) migrate() error {
 	}
 	if version < 4 {
 		if err := db.migrateTo4(); err != nil {
+			return err
+		}
+	}
+	if version < 5 {
+		if err := db.migrateTo5(); err != nil {
 			return err
 		}
 	}
@@ -242,6 +248,23 @@ func (db *DB) migrateTo4() error {
 		return err
 	}
 	if _, err := tx.Exec(`PRAGMA user_version = 4`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// migrateTo5 adds the table of remembered chapters; nothing else changes.
+func (db *DB) migrateTo5() error {
+	tx, err := db.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(chaptersDDL); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`PRAGMA user_version = 5`); err != nil {
 		return err
 	}
 	return tx.Commit()

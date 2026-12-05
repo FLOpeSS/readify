@@ -95,6 +95,7 @@ type annotUI struct {
 	exportCh  chan string
 	exporting bool
 	exportNow bool // export requested from the menu
+	notes     notesTab
 }
 
 type annotRow struct {
@@ -578,103 +579,5 @@ func (a *App) layoutNoteEditor(gtx layout.Context, pal palette) {
 		paint.FillShape(gtx.Ops, pal.bar, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(12)).Op(gtx.Ops))
 		call.Add(gtx.Ops)
 		return dims
-	})
-}
-
-// layoutNotesTab lists the book's highlights and bookmarks.
-func (a *App) layoutNotesTab(gtx layout.Context, pal palette) layout.Dimensions {
-	b := a.book
-	u := &b.ann
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Left: 16, Right: 8, Top: 4, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						h, bm := 0, 0
-						for _, an := range u.annots {
-							if an.Kind == library.AnnotBookmark {
-								bm++
-							} else {
-								h++
-							}
-						}
-						msg := fmt.Sprintf("%d highlights · %d bookmarks", h, bm)
-						if h+bm == 0 {
-							msg = "Select text to highlight it.\nCtrl+B bookmarks a page."
-						}
-						l := material.Caption(a.th, msg)
-						l.Color = pal.barMuted
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if len(u.annots) == 0 {
-							return layout.Dimensions{}
-						}
-						return a.flatButton(&u.btnExport, "Export…", false, pal)(gtx)
-					}),
-				)
-			})
-		}),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return material.List(a.th, &u.notesList).Layout(gtx, len(u.rows), func(gtx layout.Context, i int) layout.Dimensions {
-				return a.layoutNoteRow(gtx, u.rows[i], pal)
-			})
-		}),
-	)
-}
-
-func (a *App) layoutNoteRow(gtx layout.Context, r *annotRow, pal palette) layout.Dimensions {
-	an := a.book.ann.byID[r.id]
-	return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return r.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			pointer.CursorPointer.Add(gtx.Ops)
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			m := op.Record(gtx.Ops)
-			dims := layout.Inset{Top: 8, Bottom: 8, Left: 14, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						label := fmt.Sprintf("Page %d", an.Page+1)
-						if an.Kind == library.AnnotBookmark {
-							label = "Bookmark · " + label
-						}
-						l := material.Caption(a.th, label)
-						l.Color = pal.barMuted
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if an.Text == "" {
-							return layout.Dimensions{}
-						}
-						l := material.Body2(a.th, an.Text)
-						l.MaxLines = 4
-						l.Color = pal.barFg
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if strings.TrimSpace(an.Note) == "" {
-							return layout.Dimensions{}
-						}
-						return layout.Inset{Top: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							l := material.Body2(a.th, an.Note)
-							l.MaxLines = 6
-							l.Color = pal.accent
-							return l.Layout(gtx)
-						})
-					}),
-				)
-			})
-			call := m.Stop()
-			a.hoverFill(gtx, &r.click, image.Rectangle{Max: dims.Size}, gtx.Dp(6), pal)
-			dot := pal.accent
-			if an.Kind == library.AnnotHighlight {
-				dot = swatch(an.Color)
-			}
-			d := gtx.Dp(7)
-			o := op.Offset(image.Pt(gtx.Dp(3), gtx.Dp(12))).Push(gtx.Ops)
-			paint.FillShape(gtx.Ops, dot, clip.Ellipse(image.Rect(0, 0, d, d)).Op(gtx.Ops))
-			o.Pop()
-			call.Add(gtx.Ops)
-			return dims
-		})
 	})
 }

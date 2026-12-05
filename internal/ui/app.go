@@ -309,6 +309,7 @@ func (a *App) closeBook() {
 		a.saveNote() // a note being typed is kept, not dropped (Ctrl+W, Ctrl+O, the library button, closing the window)
 	}
 	a.saveNow()
+	a.rememberChapters()
 	// Close the document only after both background users are done with it:
 	// the render worker (Close waits for an in-flight render) and the margin
 	// analysis (which always delivers one value on cropCh). Done off the UI
@@ -605,7 +606,7 @@ func (a *App) handleKeys(gtx layout.Context) {
 		if ctrl && (e.Name == "C" || e.Name == "B") && a.editorFocused(gtx) {
 			continue
 		}
-		if !ctrl && (gtx.Focused(&a.pageEd) || (a.book != nil && gtx.Focused(&a.book.searchEd)) || gtx.Focused(&a.libView.searchEd) || gtx.Focused(&a.libView.newCollEd) || (a.book != nil && gtx.Focused(&a.book.ann.noteEd))) {
+		if !ctrl && a.editorFocused(gtx) {
 			// Typing in the page box: keys belong to the editor, not the book.
 			if e.Name == key.NameEscape {
 				gtx.Execute(key.FocusCmd{})
@@ -732,6 +733,9 @@ func (a *App) handleKeys(gtx layout.Context) {
 // editorFocused reports whether any text field has keyboard focus.
 func (a *App) editorFocused(gtx layout.Context) bool {
 	if gtx.Focused(&a.pageEd) || gtx.Focused(&a.libView.searchEd) || gtx.Focused(&a.libView.newCollEd) {
+		return true
+	}
+	if a.notesEditorFocused(gtx) {
 		return true
 	}
 	b := a.book
