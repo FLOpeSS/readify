@@ -34,7 +34,7 @@ type reflowUI struct {
 	lastTop  int // first visible block last frame
 	lastOff  int
 	restore  *layout.Position // exact place to show once built (reopening a book)
-	topPad   int              // px under the top bar; jumps leave this much above their block
+	padNext  bool             // a jump is pending: leave the top bar's height above its block
 	chapter  bool             // the pending target is a chapter: show its heading
 }
 
@@ -105,7 +105,8 @@ func (a *App) reflowShow(i int) {
 	if i < 0 || i >= len(u.blocks) {
 		return
 	}
-	u.list.Position = layout.Position{First: i, Offset: -u.topPad}
+	u.list.Position = layout.Position{First: i}
+	u.padNext = true // applied in pixels by the next layoutReflow
 }
 
 // reflowBlockFor returns the first block that reaches page (a paragraph
@@ -256,7 +257,10 @@ func (a *App) layoutReflow(gtx layout.Context, pal palette) layout.Dimensions {
 		face = reflowSans
 	}
 	ink := inkColor(t)
-	u.topPad = gtx.Dp(topBarH)
+	if u.padNext {
+		u.padNext = false
+		u.list.Position.Offset -= gtx.Dp(topBarH)
+	}
 	colW := min(gtx.Dp(unit.Dp(p.ReflowWidth)), size.X-gtx.Dp(48))
 	side := (size.X - colW) / 2
 
