@@ -164,14 +164,13 @@ func (a *App) selectionText() string {
 		return ""
 	}
 	v := a.book.viewer
-	page, s, e, ok := v.Selection()
-	if !ok {
-		return ""
+	var parts []string
+	for _, r := range v.SelectionRanges() {
+		if l := v.TextLayout(r.Page); l != nil {
+			parts = append(parts, strings.TrimSpace(l.Text(r.Start, r.End)))
+		}
 	}
-	if l := v.TextLayout(page); l != nil {
-		return l.Text(s, e)
-	}
-	return ""
+	return strings.Join(parts, " ")
 }
 
 // highlightSelection stores the current selection as a highlight.

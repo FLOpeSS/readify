@@ -64,6 +64,7 @@ type textSel struct {
 
 	selPage     int
 	selA, selF  int // caret positions (char index boundaries) of anchor and focus
+	selSpan     int // pages from the anchor's page to the focus's (a drag across a page break)
 	hasSel      bool
 	selecting   bool
 	pressPos    f32.Point
@@ -105,12 +106,49 @@ func (v *Viewer) Selection() (page, start, end int, ok bool) {
 	return v.selPage, s, e, e > s
 }
 
+// SelectionRanges returns the selection as one char range per page, in
+// page order: a drag across a page break selects the end of one page and
+// the start of the next.
+func (v *Viewer) SelectionRanges() []pageRange {
+	if !v.hasSel {
+		return nil
+	}
+	if v.selSpan == 0 {
+		if _, s, e, ok := v.Selection(); ok {
+			return []pageRange{{v.selPage, s, e}}
+		}
+		return nil
+	}
+	p0, c0, p1, c1 := v.selPage, v.selA, v.selPage+v.selSpan, v.selF
+	if v.selSpan < 0 {
+		p0, c0, p1, c1 = p1, c1, p0, c0
+	}
+	var out []pageRange
+	for p := p0; p <= p1; p++ {
+		l := v.TextLayout(p)
+		if l == nil {
+			continue
+		}
+		s, e := 0, len(l.Chars)
+		if p == p0 {
+			s = c0
+		}
+		if p == p1 {
+			e = c1
+		}
+		if e > s {
+			out = append(out, pageRange{p, s, e})
+		}
+	}
+	return out
+}
+
 // SelectionBounds is the selection's bounding box in viewer coordinates
 // as drawn in the last frame (empty when off screen).
 func (v *Viewer) SelectionBounds() image.Rectangle { return v.selScreen }
 
 // ClearSelection removes the selection.
-func (v *Viewer) ClearSelection() { v.hasSel, v.selecting = false, false }
+func (v *Viewer) ClearSelection() { v.hasSel, v.selecting, v.selSpan = false, false, 0 }
 
 // TextLayout returns the text layout of page i. Visible pages are
 // extracted ahead of time in the background (prefetchLayouts), so this
@@ -319,7 +357,7 @@ func (v *Viewer) pressText(e f32.Point, now time.Duration, st render.Style) bool
 	countClick()
 	if v.clicks >= 2 {
 		s, en := l.WordAt(k)
-		v.selPage, v.selA, v.selF, v.hasSel = page, s, en, true
+		v.selPage, v.selA, v.selF, v.hasSel, v.selSpan = page, s, en, true, 0
 		v.selecting = false
 		v.dragged = true // counts as a finished selection on release
 		return true
@@ -328,7 +366,7 @@ func (v *Viewer) pressText(e f32.Point, now time.Duration, st render.Style) bool
 	if after {
 		caret++
 	}
-	v.selPage, v.selA, v.selF = page, caret, caret
+	v.selPage, v.selA, v.selF, v.selSpan = page, caret, caret, 0
 	v.selecting, v.hasSel = true, false
 	return true
 }
@@ -340,8 +378,14 @@ func (v *Viewer) dragText(e f32.Point, st render.Style) {
 	if d := e.Sub(v.pressPos); d.X*d.X+d.Y*d.Y > 16 {
 		v.dragged = true
 	}
-	_, x, y, _ := v.toPage(e, st, v.selPage)
-	l := v.TextLayout(v.selPage)
+	// Over another page the selection runs onto it; off the pages (in a
+	// gap or margin) it stays on the page it reached.
+	page, x, y, over := v.toPage(e, st, -1)
+	if !over {
+		page = v.selPage + v.selSpan
+		_, x, y, _ = v.toPage(e, st, page)
+	}
+	l := v.TextLayout(page)
 	if l == nil {
 		return
 	}
@@ -349,8 +393,8 @@ func (v *Viewer) dragText(e f32.Point, st render.Style) {
 		if after {
 			k++
 		}
-		v.selF = k
-		v.hasSel = v.selF != v.selA
+		v.selSpan, v.selF = page-v.selPage, k
+		v.hasSel = v.selSpan != 0 || v.selF != v.selA
 	}
 }
 
@@ -414,18 +458,20 @@ func (v *Viewer) drawOverlays(gtx layout.Context, i, w, h int, st render.Style, 
 		}
 	}
 	v.drawFinds(gtx, i, toScreen)
-	if v.hasSel && v.selPage == i {
+	for _, rg := range v.SelectionRanges() {
+		if rg.Page != i {
+			continue
+		}
 		if l := v.cachedLayout(i); l != nil {
-			s, e := min(v.selA, v.selF), max(v.selA, v.selF)
 			sel := accent
 			sel.A = 80
 			var bounds image.Rectangle
-			for _, r := range l.Rects(s, e) {
+			for _, r := range l.Rects(rg.Start, rg.End) {
 				sr := toScreen(v.snap(i, r))
 				paint.FillShape(gtx.Ops, sel, clip.Rect(sr).Op())
 				bounds = bounds.Union(sr)
 			}
-			v.selScreen = bounds.Add(at)
+			v.selScreen = v.selScreen.Union(bounds.Add(at))
 		}
 	}
 	if v.bookmarks[i] {

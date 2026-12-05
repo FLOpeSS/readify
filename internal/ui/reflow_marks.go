@@ -391,10 +391,7 @@ func (a *App) selectionRanges() []pageRange {
 		rs, _ := a.reflowSelection()
 		return rs
 	}
-	if page, s, e, ok := b.viewer.Selection(); ok {
-		return []pageRange{{page, s, e}}
-	}
-	return nil
+	return b.viewer.SelectionRanges()
 }
 
 func (a *App) hasSelection() bool { return len(a.selectionRanges()) > 0 }
