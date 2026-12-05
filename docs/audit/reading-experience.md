@@ -78,6 +78,8 @@ Effort: **S** < half a day, **M** 1–3 days, **L** a week or more.
 | ❌→✅ | Jumping from the Notes tab or the library's Highlights view landed at the top of the page, or at the saved Reflow position, instead of on the highlight *(review)*. | — | Fixed in `a41ac67` and `3b7eafd` (`goToRange`). Test: `TestOpenAtPageInReflowBook`. |
 | ⚠️ | **Esc and Cancel discard a typed note with no confirmation** *(review)*. The editor says "Esc to cancel", so it is intended, but Apple Books and Kindle save when the editor is dismissed. | `a03-note-editor` | Decision for you: Esc saves when the text changed and Cancel discards, or a one-step undo. Either is S. |
 | ⚠️ | Overlapping highlights pile up *(review)*: double-clicking a word inside a highlight and picking a color adds a second one on top. | — | Merge or recolor on overlap, as Apple Books does (M). |
+| ❌→✅ | The Highlights view says "newest first" but sorted by the last edit, so recoloring an old highlight or editing its note moved it to the top *(review)*. | — | Fixed in `643a94f`. It sorts by creation. Test: `TestHighlightsNewestFirst`. |
+| ➕ | A highlight can't cross a page break *(review)*: a selection is limited to one page, while a novel's sentences often run onto the next. | `viewer_text.go` (`dragText`) | Let a selection span pages, and store a highlight as one annotation with per-page ranges (M). |
 | ⚠️ | Deleting a highlight has no undo; the selection popup's "Note" always makes a yellow highlight; changing color drops the save error *(review)*. | `annotate.go` | An undo toast, and remember the last color (S). |
 | ✅ | The selection popup (five colors, Note, Copy, Define), the note editor (quote, page, Ctrl+Enter hint), the bookmark ribbon, and a Notes tab with colored dots, quote and note. | `notes-tab.png`, `a01`–`a04` | — |
 | ➕ | **Effort to highlight.** It takes 2 steps (drag, then a swatch); Readwise Reader takes 1 (H, or highlight on release). Highlight + note takes 4 plus typing. | review's effort table | Keys while a selection exists: **H** (last color), **1–5** (colors), **N** (note), **Del** (on a highlight) (S). |
@@ -131,7 +133,7 @@ Effort: **S** < half a day, **M** 1–3 days, **L** a week or more.
 | ⚠️ | "Reading now" shows only "58 %". Kindle and Apple Books add when you last read and how much is left. | `reading-now.png` | "2 days ago · p. 194 of 334 · 3 h left" under each cover (S, since the data is in `BookState`). |
 | ✂️ | "Reading now" repeats the home band and the "All books" grid with a filter. | — | Keep it if it grows the line above; otherwise make it a sort or filter of "All books" (S). |
 | ➕ | **Reading statistics or goals**: Kindle's reading insights, Apple Books' daily goal and streak. `pace.Tracker` already measures time per page. | — | Record daily minutes and pages per book, then a quiet weekly strip and a per-book "time spent" (M). |
-| ⚠️ | The library has few keys *(review)*: Ctrl+K only; no Esc to clear the search, no arrows or Enter to open a book, no "?". | — | S. |
+| ⚠️ | The library has few keys *(review)*: Ctrl+K only; no Esc to clear the search, no arrows or Enter to open a book, and "?" opens the shortcut sheet only inside a book. | — | S. |
 
 ## 10. Keyboard
 
@@ -140,6 +142,7 @@ Effort: **S** < half a day, **M** 1–3 days, **L** a week or more.
 | ✅ | Coverage of reading keys (J/K, Space, arrows, Home/End, Ctrl+G, V, L, R, T, D, C) is broad, and toolbar tooltips teach their keys. | `6-shortcuts`, `2c-tooltip` | — |
 | ❌→✅ | The shortcut sheet left out PgDn/PgUp, Alt+→ and Ctrl+Enter. | `6-shortcuts` | Fixed in `5d23281`; the README table was updated too. |
 | ➕ | No keys for: highlight (H, 1–5), note (N), the Notes tab, next/previous chapter, next/previous search match, delete highlight. | §4, §6, §3 | S each. |
+| ? | Unconfirmed *(review)*: whether Shift+/ reaches Gio as "?" on X11 with every layout. The filter expects the name "?". | `app.go` key filters | Try it on a real X11 keyboard; if it fails, also accept "/" with Shift (S). |
 
 ## 11. Speed
 
@@ -210,3 +213,4 @@ Decisions for you:
 | `3b7eafd` | Notes: never drop a typed note; no stray state across modes |
 | `5d23281` | The shortcut sheet lists every key |
 | `3ff0ffd` | Snapshot scenes for every reading flow |
+| `643a94f` | The Highlights view sorts by creation, as it says |
