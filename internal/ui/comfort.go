@@ -694,18 +694,21 @@ func (a *App) layoutReadingBar(gtx layout.Context, pal palette) {
 	pg := gtx
 	pg.Constraints.Min = image.Point{}
 	dims := layout.UniformInset(6).Layout(pg, func(gtx layout.Context) layout.Dimensions {
-		playLabel := "▶ Play"
+		play := icPlay
 		if playing {
-			playLabel = "❚❚ Pause"
+			play = icPause
 		}
 		engine := ""
 		if c.narr != nil {
 			engine = c.narr.Engine.Name()
 		}
+		// Media icons from the app's icon set: "✕" has no glyph in the
+		// bundled fonts (it drew an empty box) and ⏮/⏭ came from the
+		// emoji font as filled squares unlike every other control.
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(a.flatButton(&c.btnPrev, "⏮", false, pal)),
-			layout.Rigid(a.flatButton(&c.btnPlay, playLabel, true, pal)),
-			layout.Rigid(a.flatButton(&c.btnNext, "⏭", false, pal)),
+			layout.Rigid(a.iconButton(&c.btnPrev, icPrev, false, pal)),
+			layout.Rigid(a.iconButton(&c.btnPlay, play, true, pal)),
+			layout.Rigid(a.iconButton(&c.btnNext, icNext, false, pal)),
 			layout.Rigid(layout.Spacer{Width: 8}.Layout),
 			layout.Rigid(a.flatButton(&c.btnSlower, "−", false, pal)),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -721,7 +724,7 @@ func (a *App) layoutReadingBar(gtx layout.Context, pal palette) {
 				return l.Layout(gtx)
 			}),
 			layout.Rigid(layout.Spacer{Width: 4}.Layout),
-			layout.Rigid(a.flatButton(&c.btnCloseNarr, "✕", false, pal)),
+			layout.Rigid(a.iconButton(&c.btnCloseNarr, icClose, false, pal)),
 		)
 	})
 	call := m.Stop()
