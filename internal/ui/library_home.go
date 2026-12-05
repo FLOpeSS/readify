@@ -121,8 +121,21 @@ func (v *libraryView) reloadHome() {
 				}
 			}
 		}
-		sort.Slice(v.hlRows, func(i, j int) bool { return v.hlRows[i].ann.Updated.After(v.hlRows[j].ann.Updated) })
+		sortNewestFirst(v.hlRows)
 	}
+}
+
+// sortNewestFirst orders highlights by when they were made, as the view
+// says: recoloring or editing a note (which bumps Updated) must not move
+// an old highlight to the top.
+func sortNewestFirst(rows []*hlRow) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i].ann, rows[j].ann
+		if !a.Created.Equal(b.Created) {
+			return a.Created.After(b.Created)
+		}
+		return a.ID > b.ID
+	})
 }
 
 // updateHome handles the home screen's own controls.
