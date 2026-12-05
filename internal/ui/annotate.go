@@ -45,12 +45,19 @@ func swatch(c library.Color) color.NRGBA {
 	}
 }
 
-// markColor is the translucent color painted over text.
+// markColor is the translucent color painted over text. Gio blends in
+// linear light, which lifts dark ink much more than an sRGB blend would:
+// at the old 41% a yellow mark left black text at 2.9:1. These opacities
+// keep the text under every color at 4.5:1 or better in each theme (see
+// TestMarkContrast); a solid underline in the same color (drawOverlays)
+// keeps pale marks easy to see.
 func markColor(c library.Color, t imgproc.Theme) color.NRGBA {
 	col := swatch(c)
-	col.A = 105
-	if t == imgproc.ThemeDark {
-		col.A = 80
+	switch t {
+	case imgproc.ThemeLight:
+		col.A = 64 // 25%
+	default:
+		col.A = 41 // 16%: sepia ink is lighter, and dark marks lift the ground toward the ink
 	}
 	return col
 }

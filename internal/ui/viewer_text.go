@@ -393,9 +393,15 @@ func (v *Viewer) drawOverlays(gtx layout.Context, i, w, h int, st render.Style, 
 	for _, m := range v.marks[i] {
 		col := m.Color
 		var bounds image.Rectangle
+		line := col
+		line.A = 230
 		for _, r := range m.Rects {
 			sr := toScreen(v.snap(i, r))
 			paint.FillShape(gtx.Ops, col, clip.UniformRRect(sr, gtx.Dp(2)).Op(gtx.Ops))
+			// the fill is pale to keep the text dark; the underline makes
+			// the mark plain to see
+			ul := image.Rect(sr.Min.X, sr.Max.Y-max(1, gtx.Dp(2)), sr.Max.X, sr.Max.Y)
+			paint.FillShape(gtx.Ops, line, clip.UniformRRect(ul, gtx.Dp(1)).Op(gtx.Ops))
 			bounds = bounds.Union(sr)
 		}
 		if v.markScreen == nil {
