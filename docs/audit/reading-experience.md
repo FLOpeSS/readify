@@ -1,6 +1,6 @@
 # Reading experience audit
 
-December 2026, at commit `8da0f18` (findings) through `3ff0ffd` (fixes).
+December 2026, at commit `8da0f18` (findings) through `3ff0ffd` (fixes). The proposals were then built through `aaf6abb`; see [Proposals built](#proposals-built).
 
 Every feature was used on three books:
 
@@ -191,10 +191,10 @@ Effort: **S** < half a day, **M** 1–3 days, **L** a week or more.
 9. **Reflow typography (S, then L):** saner width presets now; justified and hyphenated text as an option later.
 10. **Printed page labels (S–M)** in the page box, Notes, export and Go to page, so citations match the book.
 
-Decisions for you:
+Decisions taken:
 
-- Should Esc save a typed note or discard it (§4)?
-- Should "Reading now" stay a separate view (§9)?
+- Esc saves a note whose text changed; Cancel still discards (§4, `0f269ed`).
+- "Reading now" stays a separate view, now with when, which page and time left under each book (§9, `267fc13`).
 
 ## Fixes made during the audit
 
@@ -214,3 +214,55 @@ Decisions for you:
 | `5d23281` | The shortcut sheet lists every key |
 | `3ff0ffd` | Snapshot scenes for every reading flow |
 | `643a94f` | The Highlights view sorts by creation, as it says |
+
+## Proposals built
+
+Everything in the top 10 and every S and M item above was built, each with tests, except justified and hyphenated Reflow text (L). Work done by delegated Claude agents came in on branches and was merged into `main`.
+
+### Top 10
+
+| # | Proposal | Commit(s) | Tests |
+|---|---|---|---|
+| 1 | Highlights, selection, Define and Copy in Reflow. Each rune of a block is aligned back to its (page, char): 0 % unmatched on all three books. | `45c6415` | `TestAlignBlock`, `TestReflowHighlight` |
+| 2 | Search matches marked on the page; Enter / Shift+Enter, F3 / Shift+F3 step through them; rows show "· 5" | `aa85b2a` | `TestFindMatches`, `TestStepFind`, `TestFindOnBook` |
+| 3 | Multiply-blended highlights: ink stays dark, colors stay strong | `5d6413b` | `TestTint`, `TestMarkFillContrast` |
+| 4 | Text analysis and contents cached per file (path, size, mtime), so the scan's contents appear at once from the second open on | `d25aa04`, `b407a15` | `TestCacheRoundTripAndStaleKeys`, `TestReopenUsesAnalysisCache` |
+| 5 | Highlight keys H, 1–5, N, Del, Ctrl+Z; undo toast; last color remembered; overlaps merge or recolor | `0f269ed` | `TestHighlightKeys`, `TestHighlightOverlapMerges`, `TestEscSavesNote`, `TestRestoreAnnotation` |
+| 6 | Read-aloud sentence highlight in Reflow | `45c6415` | `TestReflowHighlight` |
+| 7 | OCR progress: "page 120 of 554 · about 9 min left" | `3453716` | `TestPageLogCountsDonePages`, `TestOCRProgress` |
+| 8 | Notes tab and Highlights view: by chapter, color and "has note" filters, search, row actions with undo; Copy as Markdown; export from the library with YAML front matter | `b7e10a8` (merged in `f5cc830`), `4b1d5b4` | `TestNotesTabGroupsFiltersAndActs`, `TestHighlightsViewByBookAndEdit`, `TestCopyAsMarkdown`, `TestFrontMatter` |
+| 9 | Reflow typography: width set in characters (about 60, 68 and 82 per line, measured), first-line indents as an option, centred chapter openings, all per book | `c6808aa` | `reflow_type_test.go` |
+| 10 | Printed page labels in the page box, Notes, export and Go to page | `24db14f` | `TestPageLabels`, `TestPrintedPageNumbers` |
+
+### Other S and M items
+
+| § | Item | Commit |
+|---|---|---|
+| 1 | Quick low-resolution page before the sharp one | `137ab1e` |
+| 1 | Two-page spread | `c3a59da` |
+| 2 | Per-book typography (with #9) | `c6808aa` |
+| 3, 10 | `[` and `]` for the previous and next chapter | `c7ebb48` |
+| 4 | A selection, and so a highlight, can run across a page break. It is stored as one highlight per page, not one annotation with per-page ranges. | `53824dd` |
+| 4 | Highlight review: five highlights a day in the library | `0dc2f65` |
+| 4 | The selection popup appears after every drag and double-click (reported by you during this work) | `1b8f546` |
+| 6 | Hyphenated words closed up in the search index | `98f093f` |
+| 7 | Engine name moved to the Listen tooltip | `0d271bb` |
+| 7 | The selection popup shows a one-word meaning from offline dictionaries (StarDict sources listed in the README) | `613adee` |
+| 8 | The scan notice is part of the Reflow text and scrolls away | `9b76949` |
+| 9 | Reading now: when, which page, time left | `267fc13` |
+| 9 | Reading statistics: minutes and pages per day and book, a weekly strip, time spent per book | `436bdec` |
+| 9, 10 | Library keys (arrows, Enter, Esc, ?) and a library shortcut sheet; "?" also accepted as Shift+/ | `cc6a13b` |
+| 13 | Night theme: amber ink on warm near-black | `fcfdc8c` |
+
+### Not built
+
+- **Justified and hyphenated Reflow text (L).** It needs custom line breaking with Knuth–Liang patterns for pt, la and en, because Gio's labels do neither.
+- **One annotation spanning pages.** A cross-page highlight is saved as one highlight per page. They are drawn and exported together, but they are deleted and recolored one page at a time.
+- **Import** of Kindle "My Clippings.txt" or Readwise CSV (L, rarely needed for PDFs).
+- **Shift+/ on a real X11 keyboard** is still unconfirmed by hand. The "/" fallback is in place.
+
+### State at `aaf6abb`
+
+- `go vet ./...` and `make build` are clean.
+- `go test -race ./...` passes on the novel and on the FAQ.
+- On the scan, everything passes except `TestRedoReplacesOldText`, which fails by design (§11).
