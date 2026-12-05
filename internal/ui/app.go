@@ -573,6 +573,7 @@ func (a *App) handleKeys(gtx layout.Context) {
 			key.Filter{Name: key.NameRightArrow, Required: key.ModAlt},
 			key.Filter{Name: key.NameDeleteBackward},
 			key.Filter{Name: "C", Required: ctrlMod},
+			key.Filter{Name: key.NameF3, Optional: shiftMod},
 		)
 	}
 	for {
@@ -607,6 +608,10 @@ func (a *App) handleKeys(gtx layout.Context) {
 		}
 		if !ctrl && (gtx.Focused(&a.pageEd) || (a.book != nil && gtx.Focused(&a.book.searchEd)) || gtx.Focused(&a.libView.searchEd) || gtx.Focused(&a.libView.newCollEd) || (a.book != nil && gtx.Focused(&a.book.ann.noteEd))) {
 			// Typing in the page box: keys belong to the editor, not the book.
+			if e.Name == key.NameF3 && a.book != nil && gtx.Focused(&a.book.searchEd) {
+				a.stepMatch(map[bool]int{false: 1, true: -1}[e.Modifiers.Contain(shiftMod)])
+				continue
+			}
 			if e.Name == key.NameEscape {
 				gtx.Execute(key.FocusCmd{})
 				if a.book != nil {
@@ -632,6 +637,8 @@ func (a *App) handleKeys(gtx layout.Context) {
 			} else if b != nil && (b.ann.popup != popupNone || b.viewer.hasSel) {
 				b.ann.popup = popupNone
 				b.viewer.ClearSelection()
+			} else if b != nil && b.viewer.FindShown() {
+				b.viewer.ShowFind(false)
 			} else if a.fullscreen {
 				a.toggleFullscreen()
 			}
@@ -673,6 +680,12 @@ func (a *App) handleKeys(gtx layout.Context) {
 			}
 		case key.NameDeleteBackward:
 			v.Back()
+		case key.NameF3:
+			if e.Modifiers.Contain(shiftMod) {
+				a.stepMatch(-1)
+			} else {
+				a.stepMatch(1)
+			}
 		case "L":
 			a.toggleReading()
 		case "R":
@@ -786,7 +799,7 @@ func (a *App) handleClicks(gtx layout.Context) {
 		}
 		for _, h := range b.hits {
 			if h.click.Clicked(gtx) {
-				a.goToPage(h.hit.Page)
+				a.showHit(h.hit.Page)
 				refocus = true
 			}
 		}

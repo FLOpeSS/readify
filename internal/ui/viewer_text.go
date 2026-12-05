@@ -211,6 +211,9 @@ func (v *Viewer) prefetchLayouts(first, last int) {
 			v.layoutMu.Lock()
 			delete(v.layoutPending, i)
 			v.layoutMu.Unlock()
+			if err == nil && v.Invalidate != nil {
+				v.Invalidate() // search marks and counts wait for the text
+			}
 		}(i)
 	}
 }
@@ -417,6 +420,7 @@ func (v *Viewer) drawOverlays(gtx layout.Context, i, w, h int, st render.Style, 
 			paint.FillShape(gtx.Ops, solid, clip.Ellipse(dot).Op(gtx.Ops))
 		}
 	}
+	v.drawFinds(gtx, i, toScreen)
 	if v.hasSel && v.selPage == i {
 		if l := v.cachedLayout(i); l != nil {
 			s, e := min(v.selA, v.selF), max(v.selA, v.selF)

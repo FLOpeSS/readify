@@ -199,6 +199,7 @@ type folderRow struct {
 type hitRow struct {
 	hit   library.Hit
 	click widget.Clickable
+	count int // matches on the page (0 = not counted yet, -1 = none found)
 }
 
 type menuRow struct {
@@ -690,6 +691,9 @@ func layoutHitRow(gtx layout.Context, a *App, pal palette, h *hitRow, showTitle 
 						label := fmt.Sprintf("Page %d", h.hit.Page+1)
 						if showTitle {
 							label = h.hit.Title + " · " + label
+						}
+						if h.count > 1 {
+							label += fmt.Sprintf(" · %d", h.count)
 						}
 						l := material.Caption(a.th, label)
 						l.Color = pal.accent

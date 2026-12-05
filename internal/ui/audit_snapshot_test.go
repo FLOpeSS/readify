@@ -149,7 +149,7 @@ func TestAuditSnapshots(t *testing.T) {
 		visible()
 		shot("a11-search-book", 12)
 		if len(b.hits) > 1 {
-			a.goToPage(b.hits[1].hit.Page)
+			a.showHit(b.hits[1].hit.Page)
 			visible()
 			shot("a12-search-hit-page", 10)
 		}

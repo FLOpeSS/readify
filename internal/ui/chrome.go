@@ -755,9 +755,9 @@ var shortcutGroups = []struct {
 		{"Ctrl + + / − / 0", "Zoom in / out / fit"}, {"D", "Next theme"}, {"C", "Crop margins"}, {"F11", "Full screen"},
 	}},
 	{"Tools", [][2]string{
-		{"Ctrl+F", "Search this book"}, {"T", "Contents"}, {"Ctrl+C", "Copy selection"}, {"Ctrl+B", "Bookmark page"},
+		{"Ctrl+F", "Search this book"}, {"Enter / Shift+Enter, F3", "Next / previous match"}, {"T", "Contents"}, {"Ctrl+C", "Copy selection"}, {"Ctrl+B", "Bookmark page"},
 		{"Ctrl+Enter", "Save the note"}, {"L", "Read aloud / pause"}, {"R", "Reading ruler (J/K move it)"}, {"Alt+← / →, Backspace", "Back / forward after a link"},
-		{"Esc", "Close popup or selection"}, {"Ctrl+O / Ctrl+W", "Open / close book"}, {"?", "This help"},
+		{"Esc", "Close popup, selection or search marks"}, {"Ctrl+O / Ctrl+W", "Open / close book"}, {"?", "This help"},
 	}},
 }
 

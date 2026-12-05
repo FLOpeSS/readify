@@ -76,6 +76,7 @@ type Viewer struct {
 
 	textSel
 	extras
+	finder
 	moved bool // position changed since last check (for saving state)
 }
 
