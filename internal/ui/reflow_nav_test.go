@@ -74,3 +74,24 @@ func TestReflowJumpClearsTopBar(t *testing.T) {
 		t.Errorf("block 3 drawn at y=%d, want %d (position %+v)", tops[3], pad, p)
 	}
 }
+
+// TestFirstBelow: after a jump the list's First is the block drawn in the
+// gap above the target; the page counter follows the first block that
+// reaches below the top bar.
+func TestFirstBelow(t *testing.T) {
+	h := map[int]int{2: 120, 3: 40, 4: 300, 5: 300}
+	for _, c := range []struct {
+		pos  layout.Position
+		want int
+	}{
+		{layout.Position{First: 2, Offset: 112}, 4}, // block 2 ends at 8, block 3 at 48 (= the bar): 4 is first below
+		{layout.Position{First: 2, Offset: 100}, 3}, // block 3 ends at 60
+		{layout.Position{First: 2, Offset: 0}, 2},
+		{layout.Position{First: 4, Offset: 0}, 4},
+		{layout.Position{First: 7, Offset: 0}, 7}, // not laid out: fall back to First
+	} {
+		if got := firstBelow(c.pos, h, 48); got != c.want {
+			t.Errorf("firstBelow(%+v) = %d, want %d", c.pos, got, c.want)
+		}
+	}
+}

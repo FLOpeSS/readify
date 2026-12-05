@@ -35,6 +35,8 @@ type reflowUI struct {
 	lastOff  int
 	restore  *layout.Position // exact place to show once built (reopening a book)
 	padNext  bool             // a jump is pending: leave the top bar's height above its block
+	top      int              // first block visible below the top bar (last frame); -1 = unknown
+	heights  map[int]int      // px height of the blocks laid out last frame
 	chapter  bool             // the pending target is a chapter: show its heading
 }
 
@@ -84,13 +86,34 @@ func (a *App) toggleReflow() {
 	}
 }
 
+// reflowTopBlock is the first block the reader sees: the first one
+// reaching below the top bar.
 func (a *App) reflowTopBlock() (reflow.Block, bool) {
 	u := &a.book.reflow
 	i := u.list.Position.First
+	if u.top >= 0 && u.heights != nil {
+		i = u.top
+	}
 	if i < 0 || i >= len(u.blocks) {
 		return reflow.Block{}, false
 	}
 	return u.blocks[i], true
+}
+
+// firstBelow returns the first block whose bottom is below y px, given
+// the list position and the heights of the blocks laid out from First.
+func firstBelow(pos layout.Position, heights map[int]int, y int) int {
+	bottom := -pos.Offset
+	for k := pos.First; ; k++ {
+		h, ok := heights[k]
+		if !ok {
+			return pos.First
+		}
+		bottom += h
+		if bottom > y {
+			return k
+		}
+	}
 }
 
 // reflowScrollTo shows the first block that reaches page.
@@ -107,6 +130,7 @@ func (a *App) reflowShow(i int) {
 	}
 	u.list.Position = layout.Position{First: i}
 	u.padNext = true // applied in pixels by the next layoutReflow
+	u.top = -1       // unknown until then
 }
 
 // reflowBlockFor returns the first block that reaches page (a paragraph
@@ -257,16 +281,55 @@ func (a *App) layoutReflow(gtx layout.Context, pal palette) layout.Dimensions {
 		face = reflowSans
 	}
 	ink := inkColor(t)
+	pad := a.reflowTopPad(gtx)
 	if u.padNext {
 		u.padNext = false
-		u.list.Position.Offset -= gtx.Dp(topBarH)
+		u.list.Position.Offset -= pad
 	}
 	colW := min(gtx.Dp(unit.Dp(p.ReflowWidth)), size.X-gtx.Dp(48))
 	side := (size.X - colW) / 2
 
 	lst := material.List(a.th, &u.list)
 	lst.AnchorStrategy = material.Overlay
+	if u.heights == nil {
+		u.heights = map[int]int{}
+	}
+	clear(u.heights)
 	lst.Layout(gtx, len(u.blocks), func(gtx layout.Context, i int) layout.Dimensions {
+		d := a.reflowBlock(gtx, i, side, face, ink)
+		u.heights[i] = d.Size.Y
+		return d
+	})
+	u.top = firstBelow(u.list.Position, u.heights, pad)
+
+	// Keep the page view's position in step, so saving, switching back and
+	// the page counter follow the reflowed text.
+	if pos := u.list.Position; (pos.First != u.lastTop || pos.Offset != u.lastOff) && u.top < len(u.blocks) {
+		if spans := u.blocks[u.top].Spans; len(spans) > 0 {
+			b.viewer.SetPosition(spans[0].Page, 0)
+		}
+		u.lastTop, u.lastOff = pos.First, pos.Offset
+		a.markDirty() // the exact reflow place is saved too
+	}
+
+	return layout.Dimensions{Size: size}
+}
+
+// reflowTopPad is how far down the reflowed text starts being readable:
+// below the top bar, and below the scan notice when it shows.
+func (a *App) reflowTopPad(gtx layout.Context) int {
+	pad := gtx.Dp(topBarH)
+	if _, _, show := a.ocrBanner(); show {
+		pad += max(a.book.ocr.bannerH, gtx.Dp(76))
+	}
+	return pad
+}
+
+// reflowBlock lays out block i of the reflowed text.
+func (a *App) reflowBlock(gtx layout.Context, i, side int, face font.Typeface, ink color.NRGBA) layout.Dimensions {
+	u := &a.book.reflow
+	p := a.prefs
+	{
 		blk := u.blocks[i]
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		in := layout.Inset{Left: unit.Dp(float32(side) / gtx.Metric.PxPerDp), Right: unit.Dp(float32(side) / gtx.Metric.PxPerDp)}
@@ -296,21 +359,7 @@ func (a *App) layoutReflow(gtx layout.Context, pal palette) layout.Dimensions {
 			l.LineHeightScale = float32(p.ReflowLine)
 			return layout.Inset{Bottom: bottom}.Layout(gtx, l.Layout)
 		})
-	})
-
-	// Keep the page view's position in step, so saving, switching back and
-	// the page counter follow the reflowed text.
-	if pos := u.list.Position; (pos.First != u.lastTop || pos.Offset != u.lastOff) && pos.First < len(u.blocks) {
-		if pos.First != u.lastTop {
-			if spans := u.blocks[pos.First].Spans; len(spans) > 0 {
-				b.viewer.SetPosition(spans[0].Page, 0)
-			}
-		}
-		u.lastTop, u.lastOff = pos.First, pos.Offset
-		a.markDirty() // the exact reflow place is saved too
 	}
-
-	return layout.Dimensions{Size: size}
 }
 
 // reflowKey handles keys that behave differently in reflow mode. It

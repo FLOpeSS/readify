@@ -49,6 +49,7 @@ type ocrUI struct {
 	btnPages  widget.Clickable
 	btnClose  widget.Clickable
 	bannerTag tag
+	bannerH   int // px the banner took below the top bar when last shown (with its margin)
 }
 
 type scanCheck struct {
@@ -232,17 +233,26 @@ func (a *App) handleOCRClicks(gtx layout.Context) {
 	}
 }
 
+// ocrBanner reports whether the scan banner shows, and why: text
+// recognition running for this book, or (in Reflow) the old-OCR notice.
+func (a *App) ocrBanner() (running, poorText, show bool) {
+	b := a.book
+	u := &b.ocr
+	running = a.ocrJob != nil && a.ocrJob.path == b.doc.Path
+	// The old-OCR notice shows in Reflow, where its mistakes are on screen;
+	// page mode shows the pages themselves.
+	poorText = u.ocrText && !u.isCopy && !u.noticeOff && b.reflow.on
+	return running, poorText, running || u.scanned || poorText
+}
+
 // layoutOCRBanner shows the scan notice or the OCR progress at the top of
 // the page area.
 func (a *App) layoutOCRBanner(gtx layout.Context, pal palette) {
 	b := a.book
 	u := &b.ocr
 	job := a.ocrJob
-	running := job != nil && job.path == b.doc.Path
-	// The old-OCR notice shows in Reflow, where its mistakes are on screen;
-	// page mode shows the pages themselves.
-	poorText := u.ocrText && !u.isCopy && !u.noticeOff && b.reflow.on
-	if !running && !u.scanned && !poorText {
+	running, poorText, show := a.ocrBanner()
+	if !show {
 		return
 	}
 	installed := u.installed
@@ -290,6 +300,7 @@ func (a *App) layoutOCRBanner(gtx layout.Context, pal palette) {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, append(children, buttons...)...)
 	})
 	call := m.Stop()
+	u.bannerH = gtx.Dp(12) + dims.Size.Y
 	at := image.Pt((gtx.Constraints.Max.X-dims.Size.X)/2, gtx.Dp(topBarH+12))
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	r := gtx.Dp(12)
